@@ -1,0 +1,46 @@
+# Render Blueprint - tao Web Service chay bot Discord
+services:
+  - type: web
+    name: discord-bot-gemini
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    healthCheckPath: /healthz
+    # LUU Y VE DU LIEU (SQLite - xem db.py va README.md):
+    # Goi "free" khong cho gan "disk" (dia ben vung) nen file bot_data.db nam
+    # tren dia tam cua container. No SONG SOT qua nhung lan container tu
+    # ngu/thuc day (sleep/wake do free tier khong co request), nhung se bi
+    # XOA moi khi ban deploy code moi (push / Manual Deploy). Neu nang cap len
+    # goi tra phi, co the mo "disk:" ben duoi (bo comment) de gan 1GB dia ben
+    # vung tai /var/data va doi DB_PATH tuong ung; neu khong, nen chuyen sang
+    # PostgreSQL mien phi de du lieu song sot ca qua nhung lan deploy.
+    # disk:
+    #   name: bot-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    envVars:
+      # Ghim Python 3.12: Render moi tao service co the mac dinh 3.13/3.14,
+      # mot so thu vien (audioop, wheel build...) hay loi tren ban moi.
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PYTHONUNBUFFERED   # de log hien ngay tren Render
+        value: "1"
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash
+      - key: OWNER_IDS
+        sync: false
+      - key: SUPPORT_CONTACT
+        value: "@admin"
+      # DB_PATH: duong dan file SQLite. Neu ban mo "disk" o tren, doi thanh
+      # /var/data/bot_data.db de du lieu nam tren dia ben vung.
+      - key: DB_PATH
+        value: bot_data.db
+      # Ai duoc dung /thongbao: "owner" = chi chu bot (OWNER_IDS),
+      # "owner_admin" = chu bot + nguoi co quyen Manage Server/Messages.
+      - key: ANNOUNCE_PERMISSION
+        value: owner
