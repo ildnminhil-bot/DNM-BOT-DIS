@@ -1,5 +1,5 @@
 """
-Bot Discord + Gemini - v6.0.0
+Bot Discord + Gemini - v7.0.0
 Chạy trên Render (Web Service): python main.py
 
 Điểm quan trọng để chạy ổn trên Render:
@@ -20,6 +20,7 @@ import traceback
 import aiohttp
 import discord
 from aiohttp import web
+from discord import app_commands
 from discord.ext import commands
 
 import config
@@ -30,18 +31,23 @@ START_TIME = time.time()
 EXTENSIONS = (
     "cogs.ai_chat",
     "cogs.moderation",
+    "cogs.management",
     "cogs.reminders",
     "cogs.fun",
     "cogs.utility",
     "cogs.channels",
+    "cogs.owner",
+    "cogs.welcome",
+    "cogs.levels",
 )
 
 
 class GeminiBot(commands.Bot):
     async def setup_hook(self):
         # Chạy đúng 1 lần trước khi bot kết nối gateway
-        await db.init_db()
-        print("[DB] Da khoi tao SQLite tai", config.DB_PATH)
+        self.db_was_new = await db.init_db()
+        print("[DB] Da khoi tao SQLite tai", config.DB_PATH, "(moi tao)" if self.db_was_new else "")
+        self.tree.on_error = self.on_app_command_error
 
         for ext in EXTENSIONS:
             # Thử "cogs.ten" trước; nếu repo để file phẳng (không có thư mục cogs/)
@@ -79,27 +85,50 @@ class GeminiBot(commands.Bot):
                 print("[SYNC LOI]")
                 traceback.print_exc()
 
+    async def apply_presence(self):
+        """Đặt trạng thái hiển thị: chủ bot đổi được bằng DM `!trangthai: ...` (lưu trong DB)."""
+        text = await db.get_kv(0, "presence") or "chat của bạn | /help để xem lệnh"
+        await self.change_presence(
+            activity=discord.Activity(type=discord.ActivityType.watching, name=text[:100])
+        )
+
     async def on_ready(self):
         print(f"[READY] Dang nhap thanh cong: {self.user} (id={self.user.id})")
         print(f"[READY] Dang phuc vu {len(self.guilds)} server")
-        await self.change_presence(
-            activity=discord.Activity(
-                type=discord.ActivityType.watching,
-                name="chat cua ban | /help de xem lenh",
-            )
-        )
+        await self.apply_presence()
+
+    async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        """Báo lỗi lệnh slash thân thiện thay vì để người dùng thấy 'ứng dụng không phản hồi'."""
+        original = getattr(error, "original", error)
+        if isinstance(error, app_commands.CommandOnCooldown):
+            msg = f"⏳ Từ từ thôi, thử lại sau **{error.retry_after:.0f}s** nhé."
+        elif isinstance(error, app_commands.NoPrivateMessage):
+            msg = "Lệnh này chỉ dùng được trong server thôi nhé."
+        elif isinstance(error, (app_commands.MissingPermissions, app_commands.CheckFailure)):
+            msg = "Bạn không có quyền dùng lệnh này 🙅"
+        else:
+            print(f"[LENH LOI] /{getattr(interaction.command, 'name', '?')}: {type(original).__name__}: {original}")
+            traceback.print_exception(type(original), original, original.__traceback__)
+            msg = "😵 Có lỗi xảy ra khi chạy lệnh này, thử lại sau nhé."
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except discord.HTTPException:
+            pass
 
     async def on_guild_join(self, guild: discord.Guild):
         for channel in guild.text_channels:
             if channel.permissions_for(guild.me).send_messages:
                 embed = discord.Embed(
-                    title="Chao server! 👋",
+                    title="Chào server! 👋",
                     description=(
-                        "Minh la bot AI dung Gemini, vua tham gia server nay.\n"
-                        "Nhac minh bang cach **@ten_bot** roi chat, hoac dung `/chaton` "
-                        "de minh tu nhap hoi chuyen trong kenh nay.\n"
-                        "Dung `/setkenh` de gan kenh thong-bao / nhan-role / noi-tu, "
-                        "roi go `/help` de xem tat ca lenh."
+                        "Mình là bot AI dùng Gemini, vừa tham gia server này.\n"
+                        "Nhắc mình bằng **@tên_bot** rồi chat, hoặc dùng `/chaton` "
+                        "để mình tự nhập hội thoại trong kênh này.\n"
+                        "Dùng `/setkenh` để gán kênh thông-báo / nhận-role / nối-từ / mod-log, "
+                        "rồi gõ `/help` để xem tất cả lệnh."
                     ),
                     color=discord.Color.blurple(),
                 )

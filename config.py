@@ -1,14 +1,24 @@
 """
-Cấu hình tập trung cho bot.
+Cấu hình tập trung cho bot (v7).
 Tất cả giá trị nhạy cảm lấy từ biến môi trường (Render -> Environment Variables).
 """
 import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off", "")
+
 
 # ---------- Token / API ----------
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")  # đổi model qua env nếu cần
-# Nếu model chính bị Google gỡ (lỗi 404), bot tự thử lần lượt các model này
+# Nếu model chính bị Google gỡ (lỗi 404) hoặc hết quota (429), bot tự thử lần lượt các model này
 GEMINI_FALLBACK_MODELS = [
     m.strip()
     for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-2.5-flash,gemini-2.5-flash-lite").split(",")
@@ -21,6 +31,7 @@ GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 # ---------- Chủ sở hữu bot (full quyền) ----------
 # Điền Discord ID của bạn vào env OWNER_IDS, cách nhau bởi dấu phẩy.
+# Chủ bot điều khiển bot bằng cách NHẮN RIÊNG (DM) cho bot - xem cogs/owner.py.
 OWNER_IDS = {
     int(x.strip()) for x in os.getenv("OWNER_IDS", "").split(",") if x.strip().isdigit()
 }
@@ -31,7 +42,7 @@ PORT = int(os.getenv("PORT", "10000"))  # Render tự set PORT; mặc định c�
 KEEPALIVE_URL = os.getenv("KEEPALIVE_URL") or os.getenv("RENDER_EXTERNAL_URL", "")
 KEEPALIVE_INTERVAL = int(os.getenv("KEEPALIVE_INTERVAL", "600"))
 # Đồng bộ lệnh slash mỗi lần khởi động (đặt SYNC_COMMANDS=0 để tắt khi restart quá nhiều)
-SYNC_COMMANDS = os.getenv("SYNC_COMMANDS", "1") != "0"
+SYNC_COMMANDS = _env_bool("SYNC_COMMANDS", True)
 
 # ---------- Giới hạn bộ nhớ & file ----------
 HISTORY_LENGTH = 12          # số tin nhắn lưu cho mỗi (kênh, người dùng)
@@ -44,7 +55,7 @@ MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v6.0.0"
+BOT_VERSION = "v7.0.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@admin")
 
 # ---------- Tính cách mặc định của bot ----------
@@ -60,21 +71,26 @@ DEFAULT_LANGUAGE = "Tiếng Việt"
 
 # ---------- Lưu trữ dữ liệu (SQLite) ----------
 # File SQLite lưu lịch sử chat, cảnh cáo, nhắc nhở, cài đặt người dùng, cấu
-# hình kênh, role tự nhận, điểm nối từ... Xem db.py để biết chi tiết + lưu ý
-# về việc Render free xoá ổ đĩa mỗi khi deploy code mới (không phải mỗi lần
-# bot "ngủ/thức").
+# hình kênh, role tự nhận, điểm nối từ, từ điển nối từ, level... Xem db.py.
+# Render free xoá ổ đĩa mỗi khi deploy code mới -> bot tự sao lưu DB gửi DM cho
+# chủ bot (xem BACKUP_INTERVAL_HOURS) để khôi phục bằng lệnh `!khoiphuc`.
 DB_PATH = os.getenv("DB_PATH", "bot_data.db")
+# Tự động DM file sao lưu DB cho chủ bot mỗi N giờ (0 = tắt). Luôn có lệnh `!saoluu` thủ công.
+BACKUP_INTERVAL_HOURS = float(os.getenv("BACKUP_INTERVAL_HOURS", "24"))
+BACKUP_MAX_BYTES = 9 * 1024 * 1024  # Discord giới hạn ~10MB/file
 
 # ---------- Kênh theo chức năng ----------
 # Bot tự tìm kênh theo TÊN bên dưới nếu admin chưa dùng lệnh /setkenh để chỉ
 # định thủ công. "key" dùng nội bộ (channel_config.key trong DB) và cũng là
 # giá trị lựa chọn trong lệnh /setkenh.
-CHANNEL_KEYS = ("announce", "selfrole", "wordchain")
+CHANNEL_KEYS = ("announce", "selfrole", "wordchain", "modlog", "welcome", "goodbye")
 CHANNEL_KEY_LABELS = {
-    "announce": "Thông báo (chủ bot ra lệnh /thongbao sẽ đăng vào đây)",
-    "selfrole": "Nhận role (bảng chọn role tự nhận)",
-    "wordchain": "Nối từ (trò chơi nối từ tự động)",
-    "modlog": "Nhật ký điều hành (log các hành động mod)",
+    "announce": "Thông báo",
+    "selfrole": "Nhận role",
+    "wordchain": "Nối từ",
+    "modlog": "Nhật ký điều hành (mod log)",
+    "welcome": "Chào mừng thành viên mới",
+    "goodbye": "Tạm biệt thành viên rời đi",
 }
 # Tên kênh mặc định bot sẽ tự dò (không dấu/có dấu đều được liệt kê), theo
 # thứ tự ưu tiên. Dùng khi guild đó chưa cấu hình bằng /setkenh.
@@ -83,9 +99,34 @@ DEFAULT_CHANNEL_NAMES = {
     "selfrole": ("nhận-role", "nhan-role", "roles", "self-role"),
     "wordchain": ("nối-từ", "noi-tu", "wordchain", "word-chain"),
     "modlog": ("mod-log", "modlog", "nhật-ký-mod"),
+    "welcome": ("chào-mừng", "chao-mung", "welcome", "welcomes"),
+    "goodbye": ("tạm-biệt", "tam-biet", "goodbye"),
 }
 
-# Ai được phép dùng lệnh /thongbao (đăng thông báo).
-# "owner": chỉ chủ bot (OWNER_IDS). "owner_admin": chủ bot + người có quyền
-# Manage Server/Manage Messages.
-ANNOUNCE_PERMISSION = os.getenv("ANNOUNCE_PERMISSION", "owner")
+# ---------- Nối từ ----------
+# File từ điển (mỗi dòng 1 từ 2 tiếng, '#' là ghi chú). Từ nằm trong file được
+# chấp nhận ngay không cần hỏi AI. Có thể thay bằng từ điển lớn (vd Viet74K).
+WORDLIST_PATH = os.getenv("WORDLIST_PATH", os.path.join(BASE_DIR, "data", "tu_dien.txt"))
+# Từ chưa có trong từ điển -> hỏi Gemini xem có nghĩa rõ ràng không (kết quả được lưu cache).
+WORDCHAIN_AI_CHECK = _env_bool("WORDCHAIN_AI_CHECK", True)
+# "thongthuong": chấp nhận từ ghép/láy + cụm từ quen thuộc có nghĩa rõ ràng (vd "con mèo", "ăn cơm")
+# "tudien": khắt khe, chỉ nhận từ có trong từ điển tiếng Việt (từ ghép/từ láy)
+WORDCHAIN_MODE = os.getenv("WORDCHAIN_MODE", "thongthuong").strip().lower()
+WORDCHAIN_AI_MAX_TOKENS = int(os.getenv("WORDCHAIN_AI_MAX_TOKENS", "1024"))
+WORDCHAIN_AI_TIMEOUT = float(os.getenv("WORDCHAIN_AI_TIMEOUT", "20"))
+WORDCHAIN_NEG_CACHE_SECONDS = 24 * 3600   # từ AI chê: sau 24h cho AI xét lại
+WORDCHAIN_RETRY_COOLDOWN = 3.0            # giây chờ giữa 2 lần thử sai của cùng 1 người
+WORDCHAIN_SHOW_MEANING = _env_bool("WORDCHAIN_SHOW_MEANING", True)
+
+# ---------- Tự động kiểm duyệt (AutoMod) ----------
+AUTOMOD_DEFAULTS = {"profanity": True, "invites": True, "spam": True, "mentions": True}
+SPAM_MAX_MESSAGES = 6        # >= 6 tin trong SPAM_WINDOW giây => spam
+SPAM_WINDOW = 6.0
+SPAM_DUPLICATES = 4          # cùng 1 nội dung >= 4 lần trong 20 giây => spam
+SPAM_TIMEOUT_MINUTES = 5
+MAX_MENTIONS = 5             # 1 tin tag >= 5 người/role => bị xử lý
+
+# ---------- Level / XP ----------
+XP_MIN = 15
+XP_MAX = 25
+XP_COOLDOWN = 60             # giây giữa 2 lần được cộng XP

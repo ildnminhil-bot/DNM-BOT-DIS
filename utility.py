@@ -1,6 +1,7 @@
 """
-Cog Utility: thong tin bot, thong tin server/thanh vien, lenh ho tro.
+Cog Utility: thông tin bot/server/thành viên, /help dạng menu chọn mục, /afk.
 """
+import json
 import time
 
 import discord
@@ -8,143 +9,264 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
+import db
+import helpers
+
+
+# ==================== /help dạng menu ====================
+def _help_pages(show_owner: bool) -> dict:
+    pages = {
+        "ai": ("💬 AI Chat", (
+            "Nhắc `@tên_bot` + nội dung, nhắn DM cho bot, hoặc `/chaton` để bot tự nhập hội thoại trong kênh.\n"
+            "Bot nhớ **12 tin nhắn gần nhất** của bạn trong kênh (lưu bền, không mất khi restart); đọc được ảnh và file text/code.\n\n"
+            "`/chaton` `/chatoff` — bật/tắt chế độ tự chat\n"
+            "`/language` — đổi ngôn ngữ trả lời\n"
+            "`/persona` — đổi tính cách bot\n"
+            "`/history` — xem bot nhớ gì về bạn\n"
+            "`/clear` `/reset` — xóa lịch sử / xóa dữ liệu của bạn\n"
+            "`/settings` — xem cài đặt")),
+        "mod": ("🛡️ Quản lý (Admin/Mod)", (
+            "`/warn` `/warns` `/unwarn` `/clearwarns` — cảnh cáo (đủ 3 lần tự mute 10 phút)\n"
+            "`/mute` `/unmute` `/kick` `/ban` `/unban` `/banlist`\n"
+            "`/purge` — xóa hàng loạt (lọc theo người / bot / từ khóa)\n"
+            "`/slowmode` `/lock` `/unlock` — kiểm soát kênh\n"
+            "`/nick` `/giaorole` `/thurole` — biệt danh & role\n"
+            "`/dm` — nhắn riêng cho thành viên · `/baocao` — ai cũng báo cáo được\n"
+            "`/automod` — bật/tắt lọc chửi, chặn link mời, chống spam, chặn tag hàng loạt\n"
+            "`/tucam` — từ cấm riêng của server\n"
+            "`/setmodlog` — kênh nhật ký mod · `/serverconfig` — xem tổng quan cấu hình")),
+        "chan": ("📍 Kênh chức năng & Nối từ", (
+            "`/setkenh` `/xoakenh` — gán kênh cho thông báo / nhận role / nối từ / mod log / chào mừng...\n"
+            "`/role_them` `/role_xoa` `/role_panel` — bảng tự nhận role bằng nút bấm\n\n"
+            "**Nối từ** — gõ 1 từ **2 tiếng CÓ NGHĨA** trong kênh nối-từ, tiếng đầu phải trùng tiếng cuối từ trước. "
+            "Bot kiểm tra nghĩa rồi chấm điểm.\n"
+            "`/noitu_trangthai` `/noitu_bxh` `/noitu_goiy` `/noitu_kiemtra`\n"
+            "`/noitu_reset` `/noitu_tudien` — dành cho mod\n\n"
+            "*Thông báo của chủ bot được đăng bằng cách nhắn riêng cho bot.*")),
+        "welcome": ("👋 Chào mừng & Level", (
+            "`/welcome_set` `/goodbye_set` `/welcome_tat` `/welcome_test` — lời chào / tạm biệt\n"
+            "`/autorole` `/autorole_tat` — role tự cấp cho thành viên mới\n\n"
+            "**Level:** chat để nhận XP.\n"
+            "`/rank` `/topxp` — xem cấp & bảng xếp hạng\n"
+            "`/level_thuong` `/level_thuong_xoa` `/level_cauhinh` `/xp_dat` — dành cho admin")),
+        "remind": ("⏰ Nhắc nhở", (
+            "`/remind 10m uống nước` — hẹn giờ nhắc (hỗ trợ `30s` `10m` `2h` `1d` `1h30m`, tối đa 30 ngày, có thể nhắc qua DM)\n"
+            "`/remindlist` — xem danh sách\n"
+            "`/remindcancel` — hủy theo ID\n"
+            "`/afk` — báo bận, ai tag bạn bot sẽ trả lời hộ")),
+        "fun": ("🎲 Giải trí", (
+            "`/8ball` `/coinflip` `/dice` `/roast` `/compliment`\n"
+            "`/rps` — oẳn tù tì với bot · `/choose` — bot chọn giúp\n"
+            "`/rate` — bot chấm điểm mọi thứ · `/ship` — đo độ hợp nhau\n"
+            "`/poll` — tạo bình chọn nhanh · `/say` — bot nói thay (mod)")),
+        "info": ("ℹ️ Thông tin", (
+            "`/ping` `/uptime` `/stats` `/version` `/support`\n"
+            "`/serverinfo` `/userinfo` `/avatar` `/roleinfo` `/channelinfo`")),
+    }
+    if show_owner:
+        pages["owner"] = ("👑 Chủ bot", (
+            "Nhắn **riêng (DM)** cho bot:\n"
+            "`thông báo: \"nội dung\"` — bot tự đăng vào kênh thông-báo\n"
+            "`!lenh` — xem toàn bộ lệnh chủ bot (gửi tin, nhắn riêng, ban/kick/mute, sao lưu, đổi trạng thái...)"))
+    return pages
+
+
+def build_help_embed(key: str, show_owner: bool) -> discord.Embed:
+    pages = _help_pages(show_owner)
+    title, desc = pages.get(key, pages["ai"])
+    embed = discord.Embed(title=f"📖 {title}", description=desc, color=discord.Color.blurple())
+    embed.set_footer(text=f"{config.BOT_VERSION} • Hỗ trợ: {config.SUPPORT_CONTACT} • Chọn mục khác ở menu bên dưới")
+    return embed
+
+
+class HelpView(discord.ui.View):
+    def __init__(self, author_id: int, show_owner: bool):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+        self.show_owner = show_owner
+        self.message = None
+        options = [discord.SelectOption(label=title.split(" ", 1)[1], value=key, emoji=title.split(" ", 1)[0])
+                   for key, (title, _desc) in _help_pages(show_owner).items()]
+        select = discord.ui.Select(placeholder="Chọn mục cần xem...", options=options)
+        select.callback = self._on_select
+        self.select = select
+        self.add_item(select)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("Gõ `/help` để mở menu riêng của bạn nhé 😉", ephemeral=True)
+            return
+        await interaction.response.edit_message(embed=build_help_embed(self.select.values[0], self.show_owner), view=self)
+
+    async def on_timeout(self):
+        if self.message is not None:
+            try:
+                await self.message.edit(view=None)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
 
 
 class Utility(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.afk: dict = {}   # (guild_id, user_id) -> {"reason", "since"}
 
-    @app_commands.command(name="ping", description="Kiem tra do tre cua bot.")
+    async def cog_load(self):
+        await self._load_afk()
+
+    async def _load_afk(self):
+        self.afk = {}
+        for guild_id, key, value in await db.list_kv_prefix("afk:"):
+            try:
+                data = json.loads(value)
+                self.afk[(guild_id, int(key.split(":", 1)[1]))] = {"reason": str(data["reason"]), "since": float(data["since"])}
+            except (ValueError, KeyError, TypeError):
+                continue
+
+    @commands.Cog.listener()
+    async def on_db_restored(self):
+        await self._load_afk()
+
+    # ---------------- AFK ----------------
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        if message.author.bot or not message.guild:
+            return
+        gid = message.guild.id
+        key = (gid, message.author.id)
+        if key in self.afk:
+            info = self.afk.pop(key)
+            await db.delete_kv(gid, f"afk:{message.author.id}")
+            try:
+                await message.channel.send(
+                    f"👋 Chào mừng {message.author.mention} quay lại! Bạn đã AFK {helpers.fmt_duration(time.time() - info['since'])}.",
+                    delete_after=12, allowed_mentions=discord.AllowedMentions(users=True),
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        for member in message.mentions[:3]:
+            info = self.afk.get((gid, member.id))
+            if info and member.id != message.author.id:
+                try:
+                    await message.reply(
+                        f"💤 **{member.display_name}** đang AFK (<t:{int(info['since'])}:R>): {info['reason']}",
+                        mention_author=False, allowed_mentions=discord.AllowedMentions.none(), delete_after=20,
+                    )
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+
+    @app_commands.command(name="afk", description="Báo bận: ai tag bạn bot sẽ trả lời hộ.")
+    @app_commands.describe(ly_do="Lý do bận")
+    @app_commands.guild_only()
+    async def afk_cmd(self, interaction: discord.Interaction, ly_do: str = "Đang bận chút xíu"):
+        info = {"reason": ly_do[:150], "since": time.time()}
+        self.afk[(interaction.guild_id, interaction.user.id)] = info
+        await db.set_kv(interaction.guild_id, f"afk:{interaction.user.id}", json.dumps(info, ensure_ascii=False))
+        await interaction.response.send_message(f"💤 {interaction.user.mention} đã chuyển sang AFK: {info['reason']}",
+                                                allowed_mentions=discord.AllowedMentions.none())
+
+    # ---------------- Thông tin bot ----------------
+    @app_commands.command(name="ping", description="Kiểm tra độ trễ của bot.")
     async def ping(self, interaction: discord.Interaction):
         ms = round(self.bot.latency * 1000)
-        mood = "Nhanh nhu chop luon ⚡" if ms < 100 else "Tam on, chua chet 😌" if ms < 300 else "Cham nhu rua 🐢"
+        mood = "Nhanh như chớp luôn ⚡" if ms < 100 else "Tạm ổn, chưa chết 😌" if ms < 300 else "Chậm như rùa 🐢"
         await interaction.response.send_message(f"🏓 Pong! **{ms}ms** - {mood}")
 
-    @app_commands.command(name="uptime", description="Thoi gian bot da chay lien tuc.")
+    @app_commands.command(name="uptime", description="Thời gian bot đã chạy liên tục.")
     async def uptime(self, interaction: discord.Interaction):
-        diff = int(time.time() - self.bot.start_time)
-        m, s = divmod(diff, 60)
-        h, m = divmod(m, 60)
-        d, h = divmod(h, 24)
-        await interaction.response.send_message(f"⏱️ Bot da chay lien tuc: **{d} ngay, {h} gio, {m} phut, {s} giay**.")
+        await interaction.response.send_message(f"⏱️ Bot đã chạy liên tục: **{helpers.fmt_duration(time.time() - self.bot.start_time)}**.")
 
-    @app_commands.command(name="stats", description="Thong ke bot.")
+    @app_commands.command(name="stats", description="Thống kê bot.")
     async def stats(self, interaction: discord.Interaction):
         guilds = len(self.bot.guilds)
-        users = sum(g.member_count for g in self.bot.guilds)
+        users = sum(g.member_count or 0 for g in self.bot.guilds)
         embed = discord.Embed(title="📊 Thống kê bot", color=discord.Color.blurple())
         embed.add_field(name="Server", value=str(guilds), inline=True)
-        embed.add_field(name="Tong thanh vien", value=f"~{users}", inline=True)
-        embed.add_field(name="Do tre", value=f"{round(self.bot.latency*1000)}ms", inline=True)
+        embed.add_field(name="Tổng thành viên", value=f"~{users}", inline=True)
+        embed.add_field(name="Độ trễ", value=f"{round(self.bot.latency * 1000)}ms", inline=True)
         embed.add_field(name="Model AI", value=config.GEMINI_MODEL, inline=True)
         embed.add_field(name="Version", value=config.BOT_VERSION, inline=True)
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="serverinfo", description="Thong tin server hien tai.")
+    @app_commands.command(name="help", description="Danh sách tất cả lệnh của bot (dạng menu).")
+    async def help_cmd(self, interaction: discord.Interaction):
+        show_owner = helpers.is_owner(interaction.user.id)
+        view = HelpView(interaction.user.id, show_owner)
+        await interaction.response.send_message(embed=build_help_embed("ai", show_owner), view=view)
+        view.message = await interaction.original_response()
+
+    @app_commands.command(name="version", description="Phiên bản bot.")
+    async def version(self, interaction: discord.Interaction):
+        await interaction.response.send_message(
+            f"**{config.BOT_VERSION}** — nối từ có kiểm tra nghĩa, điều khiển chủ bot qua DM, quản lý nâng cao, level, chào mừng, AFK, sao lưu tự động 🚀"
+        )
+
+    @app_commands.command(name="support", description="Thông tin hỗ trợ.")
+    async def support(self, interaction: discord.Interaction):
+        await interaction.response.send_message(f"🛠️ Cần giúp đỡ? Liên hệ: **{config.SUPPORT_CONTACT}**")
+
+    # ---------------- Thông tin server / người / role / kênh ----------------
+    @app_commands.command(name="serverinfo", description="Thông tin server hiện tại.")
+    @app_commands.guild_only()
     async def serverinfo(self, interaction: discord.Interaction):
         g = interaction.guild
         embed = discord.Embed(title=f"ℹ️ {g.name}", color=discord.Color.gold())
         if g.icon:
             embed.set_thumbnail(url=g.icon.url)
         embed.add_field(name="ID", value=str(g.id), inline=True)
-        embed.add_field(name="Chu so huu", value=g.owner.mention if g.owner else "?", inline=True)
-        embed.add_field(name="Thanh vien", value=str(g.member_count), inline=True)
-        embed.add_field(name="Kenh", value=str(len(g.channels)), inline=True)
+        embed.add_field(name="Chủ sở hữu", value=f"<@{g.owner_id}>", inline=True)
+        embed.add_field(name="Thành viên", value=str(g.member_count), inline=True)
+        embed.add_field(name="Kênh", value=str(len(g.channels)), inline=True)
         embed.add_field(name="Role", value=str(len(g.roles)), inline=True)
-        embed.add_field(name="Tao ngay", value=g.created_at.strftime("%d/%m/%Y"), inline=True)
+        embed.add_field(name="Boost", value=f"Cấp {g.premium_tier} ({g.premium_subscription_count})", inline=True)
+        embed.add_field(name="Tạo ngày", value=g.created_at.strftime("%d/%m/%Y"), inline=True)
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="avatar", description="Xem avatar cua thanh vien.")
+    @app_commands.command(name="avatar", description="Xem avatar của thành viên.")
+    @app_commands.guild_only()
     async def avatar(self, interaction: discord.Interaction, user: discord.Member = None):
         user = user or interaction.user
         embed = discord.Embed(title=f"🖼️ Avatar - {user.display_name}", color=discord.Color.blue())
         embed.set_image(url=user.display_avatar.url)
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="userinfo", description="Thong tin thanh vien.")
+    @app_commands.command(name="userinfo", description="Thông tin thành viên.")
+    @app_commands.guild_only()
     async def userinfo(self, interaction: discord.Interaction, user: discord.Member = None):
         user = user or interaction.user
         embed = discord.Embed(title=f"👤 {user.display_name}", color=discord.Color.green())
         embed.set_thumbnail(url=user.display_avatar.url)
         embed.add_field(name="ID", value=str(user.id), inline=True)
-        embed.add_field(name="Ten dang nhap", value=str(user), inline=True)
+        embed.add_field(name="Tên đăng nhập", value=str(user), inline=True)
         embed.add_field(name="Tham gia server", value=user.joined_at.strftime("%d/%m/%Y") if user.joined_at else "?", inline=True)
-        embed.add_field(name="Tao tai khoan", value=user.created_at.strftime("%d/%m/%Y"), inline=True)
-        roles = [r.mention for r in user.roles if r.name != "@everyone"][:10]
-        embed.add_field(name=f"Roles ({len(user.roles)-1})", value=" ".join(roles) or "Khong co", inline=False)
+        embed.add_field(name="Tạo tài khoản", value=user.created_at.strftime("%d/%m/%Y"), inline=True)
+        roles = [r.mention for r in user.roles if not r.is_default()][:10]
+        embed.add_field(name=f"Roles ({len(user.roles) - 1})", value=" ".join(roles) or "Không có", inline=False)
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="help", description="Danh sach tat ca lenh cua bot.")
-    async def help_cmd(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="📖 Hướng dẫn sử dụng bot",
-            description=(
-                "**Chat với AI:** Nhắc `@tên_bot` + nội dung, nhắn DM, hoặc dùng `/chaton` để bot tự nhập hội thoại.\n"
-                "Bot nhớ **12 tin nhắn gần nhất** của bạn trong kênh hiện tại (lưu bền, không mất khi bot khởi động lại)."
-            ),
-            color=discord.Color.blurple(),
-        )
-        embed.add_field(
-            name="💬 AI Chat",
-            value=(
-                "`/chaton` `/chatoff` - Bật/tắt chế độ tự chat\n"
-                "`/language` - Đổi ngôn ngữ trả lời ngắn\n"
-                "`/persona` - Đổi tính cách bot\n"
-                "`/history` - Xem bot nhớ gì về bạn\n"
-                "`/clear` `/reset` - Xóa lịch sử / xóa dữ liệu"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="🛡️ Quản lý (Admin/Mod)",
-            value=(
-                "`/warn` `/warns` `/clearwarns` - Hệ thống cảnh báo (đủ 3 lần tự động mute)\n"
-                "`/mute` `/unmute` - Tắt/mở tiếng\n"
-                "`/kick` `/ban` `/unban` - Đuổi / cấm / gỡ cấm\n"
-                "`/purge` - Xóa hàng loạt tin nhắn\n"
-                "`/slowmode` - Chế độ chậm\n"
-                "`/dm` - Nhắn tin riêng cho thành viên\n"
-                "`/setmodlog` - Đặt kênh nhật ký mod\n"
-                "*Bot tự động xóa tin nhắn có từ chửi bậy và cảnh cáo người dùng*"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="📍 Kênh chức năng",
-            value=(
-                "`/setkenh` - Gán kênh cho thông báo / nhận role / nối từ\n"
-                "`/thongbao` - (Chủ bot) Đăng thông báo vào kênh thông-báo\n"
-                "`/role_them` `/role_xoa` `/role_panel` - Quản lý bảng tự nhận role\n"
-                "`/noitu_reset` `/noitu_bxh` - Reset / xem bảng xếp hạng Nối từ\n"
-                "*Chơi nối từ: cứ gõ 1 từ 2 tiếng trong kênh nối-từ, bot tự chấm!*"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="⏰ Nhắc nhở",
-            value="`/remind` `/remindlist` `/remindcancel` - Hẹn giờ nhắc việc (hỗ trợ DM)",
-            inline=False,
-        )
-        embed.add_field(
-            name="🎲 Giải trí",
-            value="`/8ball` `/coinflip` `/dice` `/roast` `/compliment` `/poll` `/say`",
-            inline=False,
-        )
-        embed.add_field(
-            name="ℹ️ Thông tin",
-            value="`/ping` `/uptime` `/stats` `/serverinfo` `/userinfo` `/avatar`",
-            inline=False,
-        )
-        embed.set_footer(text=f"{config.BOT_VERSION} • Hỗ trợ: {config.SUPPORT_CONTACT}")
+    @app_commands.command(name="roleinfo", description="Thông tin 1 role.")
+    @app_commands.guild_only()
+    async def roleinfo(self, interaction: discord.Interaction, role: discord.Role):
+        embed = discord.Embed(title=f"🏷️ {role.name}", color=role.color)
+        embed.add_field(name="ID", value=str(role.id), inline=True)
+        embed.add_field(name="Số thành viên", value=str(len(role.members)), inline=True)
+        embed.add_field(name="Vị trí", value=str(role.position), inline=True)
+        embed.add_field(name="Tách riêng", value="Có" if role.hoist else "Không", inline=True)
+        embed.add_field(name="Cho tag", value="Có" if role.mentionable else "Không", inline=True)
+        embed.add_field(name="Quyền quản trị", value="⚠️ Có" if helpers.role_is_dangerous(role) else "Không", inline=True)
+        embed.add_field(name="Tạo ngày", value=role.created_at.strftime("%d/%m/%Y"), inline=True)
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="version", description="Phiên bản bot.")
-    async def version(self, interaction: discord.Interaction):
-        await interaction.response.send_message(f"**{config.BOT_VERSION}** - nang cap tu code goc, them mod + reminder + fun + kenh chuc nang + luu DB 🚀")
-
-    @app_commands.command(name="support", description="Thông tin hỗ trợ.")
-    async def support(self, interaction: discord.Interaction):
-        await interaction.response.send_message(f"🛠️ Cần giúp đỡ? Liên hệ: **{config.SUPPORT_CONTACT}**")
+    @app_commands.command(name="channelinfo", description="Thông tin 1 kênh chữ.")
+    @app_commands.guild_only()
+    async def channelinfo(self, interaction: discord.Interaction, kenh: discord.TextChannel = None):
+        ch = kenh or interaction.channel
+        embed = discord.Embed(title=f"#{ch.name}", description=getattr(ch, "topic", None) or "Không có mô tả", color=discord.Color.teal())
+        embed.add_field(name="ID", value=str(ch.id), inline=True)
+        embed.add_field(name="Slowmode", value=f"{ch.slowmode_delay}s" if ch.slowmode_delay else "Tắt", inline=True)
+        embed.add_field(name="NSFW", value="Có" if ch.is_nsfw() else "Không", inline=True)
+        embed.add_field(name="Tạo ngày", value=ch.created_at.strftime("%d/%m/%Y"), inline=True)
+        await interaction.response.send_message(embed=embed)
 
 
 async def setup(bot: commands.Bot):

@@ -1,28 +1,36 @@
 """
-Cog Quan ly: loc tu chui bay, he thong canh bao (warn), mute, kick, ban,
-nhac nho rieng (DM), don tin nhan, slowmode, nhat ky mod.
-Du lieu canh bao va kenh nhat ky duoc luu trong SQLite (db.py) nen khong mat
-khi bot restart.
+Cog Quản lý (Moderation): AutoMod (từ tục, link mời Discord, spam, tag hàng loạt),
+hệ thống cảnh cáo (warn), mute, kick, ban, dọn tin nhắn, slowmode, nhật ký mod,
+báo cáo vi phạm, log tin nhắn bị xóa/sửa.
+
+Điểm an toàn so với bản cũ: mọi lệnh xử lý thành viên đều kiểm tra PHÂN CẤP ROLE
+(người dùng lệnh phải có role cao hơn đối tượng, và bot cũng phải cao hơn), nên
+mod cấp thấp không thể mượn quyền của bot để xử người cao hơn mình.
 """
+import collections
+import datetime
+import json
 import re
 import time
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 import config
 import db
+import helpers
+from helpers import deny, has_perm, is_owner, respond
 
-# ---------------- Tu cam: chui bay thong dung (khong dau + co dau) ----------------
+# ---------------- Từ cấm: chửi bậy thông dụng (không dấu + có dấu) ----------------
 BAD_WORDS = {
-    # Viet khong dau (luu y: bo cac tu de ban oan nhu "dm"=direct message,
+    # Việt không dấu (lưu ý: bỏ các từ dễ bắt oan như "dm"=direct message,
     # "dien"=giao dien, "du"=du lich, "lon"=lon nuoc, "thoi", "hoi", "khung")
     "vcl", "vl", "vkl", "dkm", "dcm", "dit", "đjt", "cak",
     "lol", "loz", "cmn", "cc", "cl", "ngu", "oc",
     "sida", "xaml", "con di", "concho", "thang cho", "me may",
     "bo may", "chung may", "fuckyou", "ditme", "ditba", "lonte",
-    # Viet co dau
+    # Việt có dấu
     "địt", "đm", "đéo", "cặc", "lồn", "đĩ", "điếm", "chó", "chết tiệt",
     "khốn", "khốn nạn", "súc vật", "thằng ngu", "con điên", "bẩn",
     # Anh
@@ -30,276 +38,585 @@ BAD_WORDS = {
     "whore", "slut", "cunt", "nigger", "faggot", "retard",
 }
 
-# Lenh co ban khong can quyen (phan biet admin/member)
-MOD_PERMISSIONS = {
-    "warn": "moderate_members",
-    "mute": "moderate_members",
-    "unmute": "moderate_members",
-    "kick": "kick_members",
-    "ban": "ban_members",
-    "unban": "ban_members",
-    "purge": "manage_messages",
-    "slowmode": "manage_channels",
-}
-
 SCOLD_MESSAGES = [
-    "🧼 **{user}** oi, mieng nha binh lafm chut di! Kem nay coi nhu chua thay gi.",
-    "😤 **{user}** vua thot ra tu cam day. Lan nay canh cao, lan sau la co kem day nhe!",
-    "🚫 **{user}**! Tu nay khong duoc phep o day. Uong nuoc loc mieng di roi quay lai.",
-    "🧹 **{user}** bi don dep loi noi boc mui. Lan sau gio cai mieng ra ma noi nhe.",
+    "🧼 **{user}** ơi, miệng nhà bình lắm chút đi! Kem này coi như chưa thấy gì.",
+    "😤 **{user}** vừa thốt ra từ cấm đấy. Lần này cảnh cáo, lần sau là có kèm đấy nhé!",
+    "🚫 **{user}**! Từ này không được phép ở đây. Uống nước lọc súc miệng đi rồi quay lại.",
+    "🧹 **{user}** bị dọn dẹp lời nói bốc mùi. Lần sau giữ cái miệng ra mà nói nhé.",
 ]
 
 WARN_JOKES = [
-    "Mot lan canh cao danh cho **{user}**. Tich luy du 3 lan la co phan thuong dac biet~ 🎁",
-    "**{user}** nhan them 1 vet den. {count}/3 roi day, co gang them chut nua! 😏",
-    "Canh cao thu {count} cho **{user}**. Server nay co luat, deu co kem het.",
+    "Một lần cảnh cáo dành cho **{user}**. Tích lũy đủ 3 lần là có phần thưởng đặc biệt~ 🎁",
+    "**{user}** nhận thêm 1 vết đen. {count}/3 rồi đấy, cố gắng thêm chút nữa! 😏",
+    "Cảnh cáo thứ {count} cho **{user}**. Server này có luật, đều có kèm hết.",
 ]
+
+DEFAULTS = {**config.AUTOMOD_DEFAULTS, "logmsg": True}
+FEATURE_LABELS = {
+    "profanity": "Lọc từ tục",
+    "invites": "Chặn link mời Discord",
+    "spam": "Chống spam",
+    "mentions": "Chặn tag hàng loạt",
+    "logmsg": "Ghi log tin nhắn xóa/sửa",
+}
+INVITE_RE = re.compile(r"(?:discord(?:app)?\.com/invite|discord\.gg|dsc\.gg)/[A-Za-z0-9-]+", re.I)
 
 
 def normalize(text: str) -> str:
-    """Chuan hoa chuoi: thuong, bo dau cau, gom khoang trang."""
+    """Chuẩn hóa chuỗi: thường, bỏ dấu câu, gom khoảng trắng."""
     t = text.lower()
     t = re.sub(r"[.,!?;:'\"\(\)\[\]\{\}@#$%^&*~`<>/\\|_+=-]", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
 
-def find_bad_words(text: str):
-    """Tra ve danh sach tu cam tim thay (khop theo cum tu)."""
+def compile_words(words) -> "re.Pattern | None":
+    norm = sorted({normalize(w) for w in words if normalize(w)}, key=len, reverse=True)
+    if not norm:
+        return None
+    return re.compile(r"\b(?:" + "|".join(re.escape(w) for w in norm) + r")\b")
+
+
+_BAD_RE = compile_words(BAD_WORDS)
+
+
+def find_bad_words(text: str, extra=None):
+    """Trả về danh sách từ cấm tìm thấy (khớp theo cụm từ).
+    `extra`: danh sách từ riêng của server (list/set chữ) hoặc regex đã biên dịch sẵn."""
     t = normalize(text)
-    found = []
-    for w in BAD_WORDS:
-        w_norm = normalize(w)
-        if re.search(r"\b" + re.escape(w_norm) + r"\b", t):
-            found.append(w)
-    return found
-
-
-def is_owner(user_id: int) -> bool:
-    return user_id in config.OWNER_IDS
+    found = {m.group(0) for m in _BAD_RE.finditer(t)}
+    if extra is not None:
+        rx = extra if hasattr(extra, "finditer") else compile_words(extra)
+        if rx is not None:
+            found |= {m.group(0) for m in rx.finditer(t)}
+    return sorted(found)
 
 
 class Moderation(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._cfg: dict = {}              # guild_id -> cấu hình AutoMod
+        self._custom: dict = {}           # guild_id -> (danh sách từ riêng, regex)
+        self._recent = collections.defaultdict(collections.deque)  # (guild, user) -> [(thời gian, hash nội dung)]
+        self._bot_deleted: set = set()    # id tin do bot tự xóa (khỏi log 2 lần)
 
-    # ---------------- Nhat ky ----------------
+    async def cog_load(self):
+        self.cleanup_recent.start()
+
+    def cog_unload(self):
+        self.cleanup_recent.cancel()
+
+    @commands.Cog.listener()
+    async def on_db_restored(self):
+        self._cfg.clear()
+        self._custom.clear()
+
+    @tasks.loop(minutes=10)
+    async def cleanup_recent(self):
+        now = time.time()
+        for key in list(self._recent):
+            dq = self._recent[key]
+            while dq and now - dq[0][0] > 30:
+                dq.popleft()
+            if not dq:
+                self._recent.pop(key, None)
+
+    # ---------------- Cấu hình ----------------
+    async def get_cfg(self, guild_id: int) -> dict:
+        cfg = self._cfg.get(guild_id)
+        if cfg is None:
+            cfg = dict(DEFAULTS)
+            raw = await db.get_kv(guild_id, "automod")
+            if raw:
+                try:
+                    cfg.update({k: bool(v) for k, v in json.loads(raw).items() if k in DEFAULTS})
+                except (ValueError, TypeError, AttributeError):
+                    pass
+            self._cfg[guild_id] = cfg
+        return cfg
+
+    async def set_cfg(self, guild_id: int, key: str, value: bool):
+        cfg = await self.get_cfg(guild_id)
+        cfg[key] = value
+        await db.set_kv(guild_id, "automod", json.dumps(cfg))
+
+    async def get_custom(self, guild_id: int):
+        entry = self._custom.get(guild_id)
+        if entry is None:
+            words = []
+            raw = await db.get_kv(guild_id, "badwords_custom")
+            if raw:
+                try:
+                    words = [str(w) for w in json.loads(raw)]
+                except (ValueError, TypeError):
+                    words = []
+            entry = (words, compile_words(words))
+            self._custom[guild_id] = entry
+        return entry
+
+    async def text_is_profane(self, guild_id: int, text: str) -> bool:
+        """Cog khác (vd nối từ) dùng để hỏi: đoạn chữ này có bị bộ lọc từ tục chặn không."""
+        cfg = await self.get_cfg(guild_id)
+        if not cfg["profanity"]:
+            return False
+        _words, rx = await self.get_custom(guild_id)
+        return bool(find_bad_words(text, rx))
+
+    # ---------------- Nhật ký ----------------
     async def log(self, guild: discord.Guild, embed: discord.Embed):
-        cid = await db.get_channel_id(guild.id, "modlog")
-        channel = guild.get_channel(cid) if cid else None
-        if channel:
+        channel = await helpers.resolve_channel(guild, "modlog")
+        if channel is not None:
             try:
                 await channel.send(embed=embed)
-            except discord.Forbidden:
-                pass
-
-    # ---------------- Bo loc tu chui ----------------
-    @commands.Cog.listener()
-    async def on_message(self, message: discord.Message):
-        if message.author.bot or not message.guild:
-            return
-        if is_owner(message.author.id):
-            return
-        # Bot va admin duoc mien (co quyen quan ly kenh)
-        perms = message.channel.permissions_for(message.author)
-        if perms.manage_messages:
-            return
-
-        found = find_bad_words(message.content)
-        if not found:
-            return
-        try:
-            await message.delete()
-        except (discord.Forbidden, discord.NotFound):
-            return
-        scold = SCOLD_MESSAGES[hash(message.author.id) % len(SCOLD_MESSAGES)]
-        await message.channel.send(scold.format(user=message.author.mention), delete_after=15)
-        # Tu dong canh cao
-        await self._add_warn(message.guild, message.author, f"Tu cam: {', '.join(found)}")
-        embed = discord.Embed(
-            title="🧼 Tu dong loc tu cam",
-            description=f"{message.author.mention} vua bi xoa tin nhan vi su dung tu cam.",
-            color=discord.Color.orange(),
-        )
-        embed.add_field(name="Tu phat hien", value=", ".join(f"`{w}`" for w in found))
-        await self.log(message.guild, embed)
-
-    # ---------------- He thong warn ----------------
-    async def _add_warn(self, guild: discord.Guild, member: discord.Member, reason: str) -> int:
-        return await db.add_warn(guild.id, member.id, f"[{time.strftime('%d/%m %H:%M')}] {reason}")
-
-    @app_commands.command(name="warn", description="Canh cao mot thanh vien.")
-    @app_commands.describe(user="Nguoi canh cao", ly_do="Ly do")
-    async def warn(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Khong ro"):
-        if not (interaction.user.guild_permissions.moderate_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Ban khong co quyen canh cao nguoi khac 😑", ephemeral=True)
-            return
-        if user.id == self.bot.user.id:
-            await interaction.response.send_message("Canh cao minh a? Cam on, minh van dep trai. 😌", ephemeral=True)
-            return
-        count = await self._add_warn(interaction.guild, user, ly_do)
-        joke = WARN_JOKES[count % len(WARN_JOKES)]
-        await interaction.response.send_message(
-            f"⚠️ {joke.format(user=user.mention, count=count)}\n📋 Ly do: *{ly_do}*"
-        )
-        embed = discord.Embed(title="⚠️ Cảnh báo", color=discord.Color.yellow())
-        embed.add_field(name="Nguoi bi canh cao", value=user.mention, inline=True)
-        embed.add_field(name="Boi", value=interaction.user.mention, inline=True)
-        embed.add_field(name="Ly do", value=ly_do, inline=False)
-        embed.add_field(name="Tong so canh cao", value=str(count), inline=True)
-        await self.log(interaction.guild, embed)
-        # Du 3 lan -> mute 10 phut
-        if count >= 3 and count % 3 == 0:
-            try:
-                await user.timeout(discord.utils.utcnow() + __import__("datetime").timedelta(minutes=10),
-                                   reason="Du 3 lan canh cao")
-                await interaction.channel.send(f"🔇 **{user.mention}** du 3 canh cao, bi tat tieng 10 phut. Ngoi suy ngam di!")
             except (discord.Forbidden, discord.HTTPException):
                 pass
 
-    @app_commands.command(name="warns", description="Xem so canh cao cua thanh vien.")
+    async def log_action(self, guild, title: str, color: discord.Color, target: str, moderator: str,
+                         reason: str = "", extra: str = ""):
+        embed = discord.Embed(title=title, color=color, timestamp=discord.utils.utcnow())
+        embed.add_field(name="Đối tượng", value=target, inline=True)
+        embed.add_field(name="Bởi", value=moderator, inline=True)
+        if extra:
+            embed.add_field(name="Chi tiết", value=extra, inline=True)
+        if reason:
+            embed.add_field(name="Lý do", value=reason[:1000], inline=False)
+        await self.log(guild, embed)
+
+    # ---------------- Cảnh cáo (dùng chung cho /warn, AutoMod, DM chủ bot) ----------------
+    async def issue_warn(self, guild, member, reason: str, moderator: str, channel=None,
+                         escalate: bool = True, notify: bool = True) -> int:
+        count = await db.add_warn(guild.id, member.id, f"[{time.strftime('%d/%m %H:%M')}] {reason}")
+        await self.log_action(guild, "⚠️ Cảnh cáo", discord.Color.yellow(), member.mention, moderator, reason,
+                              extra=f"Tổng: {count}")
+        if notify:
+            try:
+                await member.send(f"⚠️ Bạn bị cảnh cáo ở **{guild.name}** (tổng {count} cảnh cáo). Lý do: *{reason}*")
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        if escalate and count >= 3 and count % 3 == 0:  # đủ 3 lần -> mute 10 phút
+            try:
+                await member.timeout(datetime.timedelta(minutes=10), reason="Đủ 3 lần cảnh cáo")
+                if channel is not None:
+                    await channel.send(f"🔇 {member.mention} đủ 3 cảnh cáo, bị tắt tiếng 10 phút. Ngồi suy ngẫm đi!")
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        return count
+
+    # ---------------- AutoMod ----------------
+    async def _delete(self, message: discord.Message) -> bool:
+        self._bot_deleted.add(message.id)
+        if len(self._bot_deleted) > 500:
+            self._bot_deleted.clear()
+            self._bot_deleted.add(message.id)
+        try:
+            await message.delete()
+            return True
+        except (discord.Forbidden, discord.NotFound):
+            return False
+
+    def _is_spam(self, message: discord.Message) -> bool:
+        now = time.time()
+        dq = self._recent[(message.guild.id, message.author.id)]
+        dq.append((now, hash(message.content.strip().lower())))
+        while dq and now - dq[0][0] > 20:
+            dq.popleft()
+        in_window = sum(1 for t, _h in dq if now - t <= config.SPAM_WINDOW)
+        same = sum(1 for _t, h in dq if h == dq[-1][1]) if message.content.strip() else 0
+        return in_window >= config.SPAM_MAX_MESSAGES or same >= config.SPAM_DUPLICATES
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        if message.author.bot or not message.guild or not isinstance(message.author, discord.Member):
+            return
+        if is_owner(message.author.id):
+            return
+        # Người có quyền quản lý tin nhắn được miễn
+        perms = message.channel.permissions_for(message.author)
+        if perms.manage_messages or perms.administrator:
+            return
+        cfg = await self.get_cfg(message.guild.id)
+
+        if cfg["profanity"] and message.content:
+            _words, rx = await self.get_custom(message.guild.id)
+            found = find_bad_words(message.content, rx)
+            if found:
+                await self._on_profanity(message, found)
+                return
+        if cfg["invites"] and INVITE_RE.search(message.content or ""):
+            if await self._delete(message):
+                await message.channel.send(
+                    f"🔗 {message.author.mention} server này không cho gửi link mời Discord nhé!", delete_after=10)
+                await self.log_action(message.guild, "🔗 AutoMod: link mời", discord.Color.orange(),
+                                      message.author.mention, "AutoMod", extra=f"Kênh: {message.channel.mention}")
+            return
+        if cfg["mentions"] and len(message.mentions) + len(message.role_mentions) >= config.MAX_MENTIONS:
+            if await self._delete(message):
+                await message.channel.send(
+                    f"📢 {message.author.mention} đừng tag hàng loạt nha!", delete_after=10)
+                await self.log_action(message.guild, "📢 AutoMod: tag hàng loạt", discord.Color.orange(),
+                                      message.author.mention, "AutoMod", extra=f"Kênh: {message.channel.mention}")
+            return
+        if cfg["spam"] and self._is_spam(message):
+            self._recent.pop((message.guild.id, message.author.id), None)
+            await self._delete(message)
+            try:
+                await message.author.timeout(datetime.timedelta(minutes=config.SPAM_TIMEOUT_MINUTES), reason="AutoMod: spam")
+                await message.channel.send(
+                    f"🔇 {message.author.mention} spam nhanh quá, tắt tiếng {config.SPAM_TIMEOUT_MINUTES} phút cho hạ nhiệt!",
+                    delete_after=15)
+            except (discord.Forbidden, discord.HTTPException):
+                await message.channel.send(f"⚠️ {message.author.mention} đừng spam nhé!", delete_after=10)
+            await self.log_action(message.guild, "🚨 AutoMod: spam", discord.Color.red(),
+                                  message.author.mention, "AutoMod", extra=f"Kênh: {message.channel.mention}")
+
+    async def _on_profanity(self, message: discord.Message, found: list):
+        if not await self._delete(message):
+            return
+        scold = SCOLD_MESSAGES[message.author.id % len(SCOLD_MESSAGES)]
+        await message.channel.send(scold.format(user=message.author.mention), delete_after=15)
+        # Chỉ ghi nhận cảnh cáo (không tự mute) - giữ đúng hành vi cũ của bộ lọc
+        await self.issue_warn(message.guild, message.author, f"Từ cấm: {', '.join(found)}", "AutoMod",
+                              escalate=False, notify=False)
+
+    # ---------------- Log tin nhắn xóa / sửa ----------------
+    @commands.Cog.listener()
+    async def on_message_delete(self, message: discord.Message):
+        if message.guild is None or message.author.bot:
+            return
+        if message.id in self._bot_deleted:
+            self._bot_deleted.discard(message.id)
+            return
+        if not (await self.get_cfg(message.guild.id))["logmsg"]:
+            return
+        if not message.content and not message.attachments:
+            return
+        embed = discord.Embed(title="🗑️ Tin nhắn bị xóa", color=discord.Color.dark_grey(), timestamp=discord.utils.utcnow())
+        embed.add_field(name="Tác giả", value=f"{message.author.mention} (`{message.author.id}`)", inline=True)
+        embed.add_field(name="Kênh", value=message.channel.mention, inline=True)
+        if message.content:
+            embed.add_field(name="Nội dung", value=message.content[:1000], inline=False)
+        if message.attachments:
+            embed.add_field(name="Đính kèm", value="\n".join(a.filename for a in message.attachments)[:500], inline=False)
+        await self.log(message.guild, embed)
+
+    @commands.Cog.listener()
+    async def on_message_edit(self, before: discord.Message, after: discord.Message):
+        if after.guild is None or after.author.bot or before.content == after.content:
+            return
+        if not (await self.get_cfg(after.guild.id))["logmsg"]:
+            return
+        embed = discord.Embed(title="✏️ Tin nhắn được sửa", color=discord.Color.light_grey(), timestamp=discord.utils.utcnow())
+        embed.add_field(name="Tác giả", value=f"{after.author.mention} (`{after.author.id}`)", inline=True)
+        embed.add_field(name="Kênh", value=f"{after.channel.mention} • [đến tin]({after.jump_url})", inline=True)
+        embed.add_field(name="Trước", value=(before.content or "—")[:1000], inline=False)
+        embed.add_field(name="Sau", value=(after.content or "—")[:1000], inline=False)
+        await self.log(after.guild, embed)
+
+    # ==================== Lệnh: cảnh cáo ====================
+    @app_commands.command(name="warn", description="Cảnh cáo một thành viên (đủ 3 lần tự động mute 10 phút).")
+    @app_commands.describe(user="Người bị cảnh cáo", ly_do="Lý do")
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
+    async def warn(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ"):
+        if not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction, "Bạn không có quyền cảnh cáo người khác 😑")
+        block = helpers.target_block_reason(interaction.guild, interaction.user, user)
+        if block:
+            return await deny(interaction, f"🚫 {block}")
+        await interaction.response.defer()
+        count = await self.issue_warn(interaction.guild, user, ly_do, interaction.user.mention, channel=interaction.channel)
+        joke = WARN_JOKES[count % len(WARN_JOKES)]
+        await interaction.followup.send(f"⚠️ {joke.format(user=user.mention, count=count)}\n📋 Lý do: *{ly_do}*")
+
+    @app_commands.command(name="warns", description="Xem hồ sơ cảnh cáo của thành viên.")
+    @app_commands.describe(user="Thành viên cần xem (mặc định: chính bạn)")
+    @app_commands.guild_only()
     async def warns(self, interaction: discord.Interaction, user: discord.Member = None):
-        user = user or interaction.user
-        rows = await db.get_warns(interaction.guild.id, user.id)
+        target = user or interaction.user
+        if target.id != interaction.user.id and not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction, "Chỉ mod mới xem được hồ sơ của người khác 😉")
+        rows = await db.get_warns(interaction.guild.id, target.id)
         if not rows:
-            await interaction.response.send_message(f"✨ **{user.display_name}** trong veo nhu pha le, chua co canh cao nao.")
-            return
-        embed = discord.Embed(title=f"⚠️ Hồ sơ cảnh báo - {user.display_name}", color=discord.Color.orange())
-        embed.add_field(name="Tong so", value=str(len(rows)), inline=True)
-        reasons = "\n".join(r["reason"] for r in rows[-10:]) or "Khong co"
-        embed.add_field(name="Lich su", value=reasons[:1000], inline=False)
-        await interaction.response.send_message(embed=embed)
+            return await respond(interaction, f"✨ **{target.display_name}** trong veo như pha lê, chưa có cảnh cáo nào.")
+        embed = discord.Embed(title=f"⚠️ Hồ sơ cảnh cáo - {target.display_name}", color=discord.Color.orange())
+        embed.add_field(name="Tổng số", value=str(len(rows)), inline=True)
+        lines = "\n".join(f"`#{r['id']}` {r['reason']}" for r in rows[-10:])
+        embed.add_field(name="Lịch sử (10 gần nhất)", value=lines[:1000], inline=False)
+        embed.set_footer(text="Mod xóa 1 cảnh cáo bằng /unwarn")
+        await respond(interaction, embed=embed)
 
-    @app_commands.command(name="clearwarns", description="Xoa het canh cao cua thanh vien.")
+    @app_commands.command(name="unwarn", description="Xóa 1 cảnh cáo theo số #ID (xem trong /warns).")
+    @app_commands.describe(user="Thành viên", warn_id="Số ID của cảnh cáo (ví dụ 12)")
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
+    async def unwarn(self, interaction: discord.Interaction, user: discord.Member, warn_id: int):
+        if not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction)
+        ok = await db.delete_warn(interaction.guild.id, user.id, warn_id)
+        if not ok:
+            return await respond(interaction, "Không tìm thấy cảnh cáo này của thành viên đó.", ephemeral=True)
+        await self.log_action(interaction.guild, "✅ Xóa 1 cảnh cáo", discord.Color.green(), user.mention,
+                              interaction.user.mention, extra=f"#{warn_id}")
+        await respond(interaction, f"✅ Đã xóa cảnh cáo `#{warn_id}` của **{user.display_name}**.")
+
+    @app_commands.command(name="clearwarns", description="Xóa hết cảnh cáo của thành viên.")
+    @app_commands.describe(user="Thành viên cần xóa sạch cảnh cáo")
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
     async def clearwarns(self, interaction: discord.Interaction, user: discord.Member):
-        if not (interaction.user.guild_permissions.moderate_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Khong co quyen nhe ban oi 🙅", ephemeral=True)
-            return
+        if not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction)
         await db.clear_warns(interaction.guild.id, user.id)
-        await interaction.response.send_message(f"🧹 Da xoa sach vet nham cua **{user.display_name}**. Song tot nhe!")
+        await self.log_action(interaction.guild, "🧹 Xóa hết cảnh cáo", discord.Color.green(), user.mention, interaction.user.mention)
+        await respond(interaction, f"🧹 Đã xóa sạch vết nhơ của **{user.display_name}**. Sống tốt nhé!")
 
-    # ---------------- Mute / Kick / Ban ----------------
-    @app_commands.command(name="mute", description="Tat tieng thanh vien (phut).")
-    @app_commands.describe(user="Nguoi bi mute", phut="So phut (mac dinh 10)", ly_do="Ly do")
-    async def mute(self, interaction: discord.Interaction, user: discord.Member, phut: int = 10, ly_do: str = "Khong ro"):
-        if not (interaction.user.guild_permissions.moderate_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Ban khong co quyen mute ai het 😑", ephemeral=True)
-            return
+    # ==================== Lệnh: mute / kick / ban ====================
+    @app_commands.command(name="mute", description="Tắt tiếng thành viên trong một số phút.")
+    @app_commands.describe(user="Người bị mute", phut="Số phút (mặc định 10, tối đa 40320 = 28 ngày)", ly_do="Lý do")
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
+    async def mute(self, interaction: discord.Interaction, user: discord.Member, phut: int = 10, ly_do: str = "Không rõ"):
+        if not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction, "Bạn không có quyền mute ai hết 😑")
         if phut < 1 or phut > 40320:
-            await interaction.response.send_message("So phut hop le: 1 - 40320 (28 ngay).", ephemeral=True)
-            return
+            return await deny(interaction, "Số phút hợp lệ: 1 - 40320 (28 ngày).")
+        block = helpers.target_block_reason(interaction.guild, interaction.user, user)
+        if block:
+            return await deny(interaction, f"🚫 {block}")
         try:
-            import datetime
-            until = discord.utils.utcnow() + datetime.timedelta(minutes=phut)
-            await user.timeout(until, reason=ly_do)
-            await interaction.response.send_message(f"🔇 **{user.mention}** bi tat tieng **{phut} phut**. Ly do: *{ly_do}*")
+            await user.timeout(datetime.timedelta(minutes=phut), reason=f"{interaction.user}: {ly_do}")
         except discord.Forbidden:
-            await interaction.response.send_message("Minh khong du quyen de mute nguoi nay (hoac vi tri role cao hon minh).", ephemeral=True)
+            return await deny(interaction, "Mình không đủ quyền để mute người này.")
+        await self.log_action(interaction.guild, "🔇 Mute", discord.Color.dark_orange(), user.mention,
+                              interaction.user.mention, ly_do, extra=helpers.fmt_duration(phut * 60))
+        await respond(interaction, f"🔇 {user.mention} bị tắt tiếng **{helpers.fmt_duration(phut * 60)}**. Lý do: *{ly_do}*")
 
-    @app_commands.command(name="unmute", description="Mo tat tieng cho thanh vien.")
+    @app_commands.command(name="unmute", description="Mở tắt tiếng cho thành viên.")
+    @app_commands.describe(user="Người được mở mute")
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
     async def unmute(self, interaction: discord.Interaction, user: discord.Member):
-        if not (interaction.user.guild_permissions.moderate_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Khong co quyen 🙅", ephemeral=True)
-            return
+        if not has_perm(interaction.user, "moderate_members"):
+            return await deny(interaction)
         try:
-            await user.timeout(None)
-            await interaction.response.send_message(f"🔊 **{user.mention}** duoc noi lai roi. Noi nhe thoi nhe!")
+            await user.timeout(None, reason=f"{interaction.user}: mở mute")
         except discord.Forbidden:
-            await interaction.response.send_message("Khong du quyen.", ephemeral=True)
+            return await deny(interaction, "Mình không đủ quyền.")
+        await self.log_action(interaction.guild, "🔊 Unmute", discord.Color.green(), user.mention, interaction.user.mention)
+        await respond(interaction, f"🔊 {user.mention} được nói lại rồi. Nói nhẹ thôi nhé!")
 
-    @app_commands.command(name="kick", description="Duoi thanh vien ra khoi server.")
-    @app_commands.describe(user="Nguoi bi kick", ly_do="Ly do")
-    async def kick(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Khong ro"):
-        if not (interaction.user.guild_permissions.kick_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Ban khong co quyen kick 😑", ephemeral=True)
-            return
+    @app_commands.command(name="kick", description="Đuổi thành viên ra khỏi server.")
+    @app_commands.describe(user="Người bị kick", ly_do="Lý do")
+    @app_commands.default_permissions(kick_members=True)
+    @app_commands.guild_only()
+    async def kick(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ"):
+        if not has_perm(interaction.user, "kick_members"):
+            return await deny(interaction, "Bạn không có quyền kick 😑")
+        block = helpers.target_block_reason(interaction.guild, interaction.user, user)
+        if block:
+            return await deny(interaction, f"🚫 {block}")
+        await interaction.response.defer()
         try:
-            await user.send(f"👢 Ban da bi duoi khoi server **{interaction.guild.name}**. Ly do: *{ly_do}*")
-        except discord.Forbidden:
+            await user.send(f"👢 Bạn đã bị đuổi khỏi server **{interaction.guild.name}**. Lý do: *{ly_do}*")
+        except (discord.Forbidden, discord.HTTPException):
             pass
         try:
-            await user.kick(reason=ly_do)
-            await interaction.response.send_message(f"👢 **{user.display_name}** da bay mau khoi server. Ly do: *{ly_do}*")
+            await user.kick(reason=f"{interaction.user}: {ly_do}")
         except discord.Forbidden:
-            await interaction.response.send_message("Khong du quyen kick (co the role ho cao hon minh).", ephemeral=True)
+            return await interaction.followup.send("Mình không đủ quyền kick người này.", ephemeral=True)
+        await self.log_action(interaction.guild, "👢 Kick", discord.Color.orange(), f"{user} (`{user.id}`)",
+                              interaction.user.mention, ly_do)
+        await interaction.followup.send(f"👢 **{user.display_name}** đã bay màu khỏi server. Lý do: *{ly_do}*")
 
-    @app_commands.command(name="ban", description="Cam thanh vien vinh vien.")
-    @app_commands.describe(user="Nguoi bi ban", ly_do="Ly do", xoa_tin_nhan_ngay="Xoa tin nhan bao nhieu ngay (0-7)")
-    async def ban(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Khong ro",
+    @app_commands.command(name="ban", description="Cấm thành viên vĩnh viễn.")
+    @app_commands.describe(user="Người bị ban", ly_do="Lý do", xoa_tin_nhan_ngay="Xóa tin nhắn của họ trong bao nhiêu ngày (0-7)")
+    @app_commands.default_permissions(ban_members=True)
+    @app_commands.guild_only()
+    async def ban(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ",
                   xoa_tin_nhan_ngay: int = 0):
-        if not (interaction.user.guild_permissions.ban_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Ban khong co quyen ban 😑", ephemeral=True)
-            return
+        if not has_perm(interaction.user, "ban_members"):
+            return await deny(interaction, "Bạn không có quyền ban 😑")
+        block = helpers.target_block_reason(interaction.guild, interaction.user, user)
+        if block:
+            return await deny(interaction, f"🚫 {block}")
+        await interaction.response.defer()
         try:
-            await user.send(f"🔨 Ban da bi cam khoi server **{interaction.guild.name}**. Ly do: *{ly_do}*")
-        except discord.Forbidden:
+            await user.send(f"🔨 Bạn đã bị cấm khỏi server **{interaction.guild.name}**. Lý do: *{ly_do}*")
+        except (discord.Forbidden, discord.HTTPException):
             pass
+        days = max(0, min(7, xoa_tin_nhan_ngay))
         try:
-            await user.ban(reason=ly_do, delete_message_days=max(0, min(7, xoa_tin_nhan_ngay)))
-            await interaction.response.send_message(f"🔨 **{user.display_name}** da nhan banh mi chien. Ly do: *{ly_do}*")
+            await interaction.guild.ban(user, reason=f"{interaction.user}: {ly_do}", delete_message_seconds=days * 86400)
         except discord.Forbidden:
-            await interaction.response.send_message("Khong du quyen ban.", ephemeral=True)
+            return await interaction.followup.send("Mình không đủ quyền ban người này.", ephemeral=True)
+        await self.log_action(interaction.guild, "🔨 Ban", discord.Color.red(), f"{user} (`{user.id}`)",
+                              interaction.user.mention, ly_do)
+        await interaction.followup.send(f"🔨 **{user.display_name}** đã nhận bánh mì chiên. Lý do: *{ly_do}*")
 
-    @app_commands.command(name="unban", description="Go cam cho nguoi dung (theo ID hoac ten).")
+    @app_commands.command(name="unban", description="Gỡ cấm cho người dùng (theo ID, xem bằng /banlist).")
+    @app_commands.describe(user_id="ID người dùng cần gỡ cấm")
+    @app_commands.default_permissions(ban_members=True)
+    @app_commands.guild_only()
     async def unban(self, interaction: discord.Interaction, user_id: str):
-        if not (interaction.user.guild_permissions.ban_members or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Khong co quyen 🙅", ephemeral=True)
-            return
+        if not has_perm(interaction.user, "ban_members"):
+            return await deny(interaction)
+        uid = helpers.parse_user_id(user_id)
+        if uid is None:
+            return await deny(interaction, "User ID phải là một dãy số (bật Developer Mode rồi Copy ID).")
         try:
-            uid = int(user_id)
-            await interaction.guild.unban(discord.Object(id=uid))
-            await interaction.response.send_message(f"🔓 Da go cam cho user ID `{uid}`. Lan sau deo nha di nhe!")
-        except ValueError:
-            await interaction.response.send_message("User ID phai la mot con so.", ephemeral=True)
+            await interaction.guild.unban(discord.Object(id=uid), reason=f"{interaction.user}: gỡ cấm")
         except discord.NotFound:
-            await interaction.response.send_message("Nguoi nay khong co trong danh sach cam.", ephemeral=True)
+            return await deny(interaction, "Người này không có trong danh sách cấm.")
         except discord.Forbidden:
-            await interaction.response.send_message("Khong du quyen.", ephemeral=True)
+            return await deny(interaction, "Mình không đủ quyền.")
+        await self.log_action(interaction.guild, "🔓 Gỡ cấm", discord.Color.green(), f"ID `{uid}`", interaction.user.mention)
+        await respond(interaction, f"🔓 Đã gỡ cấm cho ID `{uid}`. Lần sau đừng nhé!")
 
-    # ---------------- Tien ich quan ly ----------------
-    @app_commands.command(name="purge", description="Xoa so luong tin nhan gan day trong kenh.")
-    @app_commands.describe(so_luong="So tin nhan can xoa (1-100)")
-    async def purge(self, interaction: discord.Interaction, so_luong: int):
-        if not (interaction.user.guild_permissions.manage_messages or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Khong co quyen don dep 🧹❌", ephemeral=True)
-            return
+    # ==================== Lệnh: dọn dẹp ====================
+    @app_commands.command(name="purge", description="Dọn tin nhắn gần đây trong kênh (có thể lọc theo người / bot / từ khóa).")
+    @app_commands.describe(so_luong="Quét bao nhiêu tin gần nhất (1-100)", user="Chỉ xóa tin của người này",
+                           chi_bot="Chỉ xóa tin của bot", chua_tu="Chỉ xóa tin có chứa từ này")
+    @app_commands.default_permissions(manage_messages=True)
+    @app_commands.guild_only()
+    async def purge(self, interaction: discord.Interaction, so_luong: int, user: discord.Member = None,
+                    chi_bot: bool = False, chua_tu: str = None):
+        if not has_perm(interaction.user, "manage_messages"):
+            return await deny(interaction, "Không có quyền dọn dẹp 🧹❌")
         if so_luong < 1 or so_luong > 100:
-            await interaction.response.send_message("So luong hop le: 1 - 100.", ephemeral=True)
-            return
+            return await deny(interaction, "Số lượng hợp lệ: 1 - 100.")
+        keyword = chua_tu.lower() if chua_tu else None
+
+        def check(m: discord.Message) -> bool:
+            if m.pinned:
+                return False
+            if user is not None and m.author.id != user.id:
+                return False
+            if chi_bot and not m.author.bot:
+                return False
+            if keyword and keyword not in (m.content or "").lower():
+                return False
+            return True
+
         await interaction.response.defer(ephemeral=True)
-        deleted = await interaction.channel.purge(limit=so_luong)
-        await interaction.followup.send(f"🧹 Da don **{len(deleted)}** tin nhan. Sach bong luon!")
-
-    @app_commands.command(name="slowmode", description="Dat che do cham cho kenh (giay).")
-    @app_commands.describe(giay="So giay (0 = tat)")
-    async def slowmode(self, interaction: discord.Interaction, giay: int):
-        if not (interaction.user.guild_permissions.manage_channels or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Khong co quyen 🙅", ephemeral=True)
-            return
-        giay = max(0, min(21600, giay))
-        await interaction.channel.edit(slowmode_delay=giay)
-        msg = f"🐌 Slowmode: **{giay} giay**/tin nhan." if giay else "🚀 Da tat slowmode."
-        await interaction.response.send_message(msg)
-
-    @app_commands.command(name="dm", description="Nhan tin rieng den thanh vien (Admin/Mod).")
-    @app_commands.describe(user="Nguoi nhan", noi_dung="Noi dung tin nhan")
-    async def dm(self, interaction: discord.Interaction, user: discord.Member, noi_dung: str):
-        if not (interaction.user.guild_permissions.manage_messages or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Lenh nay danh cho admin/mod thoi nhe 😉", ephemeral=True)
-            return
         try:
-            await user.send(f"📩 **Tin nhan tu {interaction.guild.name}** (tu {interaction.user.display_name}):\n{noi_dung}")
-            await interaction.response.send_message(f"📨 Da gui tin nhan rieng cho **{user.display_name}**.", ephemeral=True)
+            deleted = await interaction.channel.purge(limit=so_luong, check=check)
         except discord.Forbidden:
-            await interaction.response.send_message("Nguoi nay tat DM, khong gui duoc.", ephemeral=True)
+            return await interaction.followup.send("Mình thiếu quyền Manage Messages / Read History ở kênh này.")
+        await self.log_action(interaction.guild, "🧹 Dọn tin nhắn", discord.Color.blue(), interaction.channel.mention,
+                              interaction.user.mention, extra=f"{len(deleted)} tin")
+        await interaction.followup.send(f"🧹 Đã dọn **{len(deleted)}** tin nhắn. Sạch bóng luôn! (không xóa tin ghim)")
 
-    @app_commands.command(name="setmodlog", description="Dat kenh nhat ky dieu hanh (mod log).")
+    @app_commands.command(name="slowmode", description="Đặt chế độ chậm cho kênh (giây).")
+    @app_commands.describe(giay="Số giây giữa 2 tin (0 = tắt, tối đa 21600)")
+    @app_commands.default_permissions(manage_channels=True)
+    @app_commands.guild_only()
+    async def slowmode(self, interaction: discord.Interaction, giay: int):
+        if not has_perm(interaction.user, "manage_channels"):
+            return await deny(interaction)
+        giay = max(0, min(21600, giay))
+        try:
+            await interaction.channel.edit(slowmode_delay=giay, reason=f"{interaction.user}: slowmode")
+        except discord.Forbidden:
+            return await deny(interaction, "Mình không có quyền chỉnh kênh này.")
+        msg = f"🐌 Slowmode: **{giay} giây**/tin nhắn." if giay else "🚀 Đã tắt slowmode."
+        await respond(interaction, msg)
+
+    @app_commands.command(name="dm", description="Nhắn riêng đến thành viên (Admin/Mod).")
+    @app_commands.describe(user="Người nhận", noi_dung="Nội dung tin nhắn")
+    @app_commands.default_permissions(manage_messages=True)
+    @app_commands.guild_only()
+    async def dm(self, interaction: discord.Interaction, user: discord.Member, noi_dung: str):
+        if not has_perm(interaction.user, "manage_messages"):
+            return await deny(interaction, "Lệnh này dành cho admin/mod thôi nhé 😉")
+        try:
+            await user.send(f"📩 **Tin nhắn từ {interaction.guild.name}** (từ {interaction.user.display_name}):\n{noi_dung}")
+            await respond(interaction, f"📨 Đã gửi tin nhắn riêng cho **{user.display_name}**.", ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException):
+            await respond(interaction, "Người này tắt DM, không gửi được.", ephemeral=True)
+
+    @app_commands.command(name="setmodlog", description="Đặt kênh nhật ký điều hành (mod log).")
+    @app_commands.describe(kenh="Kênh nhận nhật ký")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.guild_only()
     async def setmodlog(self, interaction: discord.Interaction, kenh: discord.TextChannel):
-        if not (interaction.user.guild_permissions.manage_guild or is_owner(interaction.user.id)):
-            await interaction.response.send_message("Can quyen quan ly server 🙅", ephemeral=True)
-            return
+        if not has_perm(interaction.user, "manage_guild"):
+            return await deny(interaction, "Cần quyền quản lý server 🙅")
         await db.set_channel(interaction.guild.id, "modlog", kenh.id)
-        await interaction.response.send_message(f"📋 Mod log se duoc gui vao {kenh.mention}.")
+        helpers.invalidate_channel_cache(interaction.guild.id, "modlog")
+        await respond(interaction, f"📋 Mod log sẽ được gửi vào {kenh.mention}.")
+
+    @app_commands.command(name="baocao", description="Báo cáo 1 thành viên vi phạm cho ban quản trị (ẩn danh với người bị báo).")
+    @app_commands.describe(user="Người vi phạm", ly_do="Chuyện gì đã xảy ra?")
+    @app_commands.checks.cooldown(1, 60.0, key=lambda i: i.user.id)
+    @app_commands.guild_only()
+    async def baocao(self, interaction: discord.Interaction, user: discord.Member, ly_do: str):
+        channel = await helpers.resolve_channel(interaction.guild, "modlog")
+        if channel is None:
+            return await deny(interaction, "Server chưa đặt kênh mod-log nên mình không chuyển báo cáo đi được. Nhắn thẳng ban quản trị nhé.")
+        embed = discord.Embed(title="🚩 Báo cáo vi phạm", color=discord.Color.red(), timestamp=discord.utils.utcnow())
+        embed.add_field(name="Người bị báo", value=f"{user.mention} (`{user.id}`)", inline=True)
+        embed.add_field(name="Người báo", value=interaction.user.mention, inline=True)
+        embed.add_field(name="Kênh", value=interaction.channel.mention if interaction.channel else "?", inline=True)
+        embed.add_field(name="Nội dung", value=ly_do[:1000], inline=False)
+        try:
+            await channel.send(embed=embed)
+        except (discord.Forbidden, discord.HTTPException):
+            return await deny(interaction, "Mình không gửi được vào kênh mod-log.")
+        await respond(interaction, "✅ Đã chuyển báo cáo cho ban quản trị. Cảm ơn bạn!", ephemeral=True)
+
+    # ==================== Lệnh: AutoMod ====================
+    @app_commands.command(name="automod", description="Xem / bật / tắt các tính năng tự động kiểm duyệt.")
+    @app_commands.describe(tinh_nang="Tính năng cần đổi (bỏ trống = xem tất cả)", bat="Bật (True) hay tắt (False)")
+    @app_commands.choices(tinh_nang=[app_commands.Choice(name=v, value=k) for k, v in FEATURE_LABELS.items()])
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.guild_only()
+    async def automod(self, interaction: discord.Interaction, tinh_nang: app_commands.Choice[str] = None, bat: bool = None):
+        if not has_perm(interaction.user, "manage_guild"):
+            return await deny(interaction, "Cần quyền quản lý server 🙅")
+        if tinh_nang is not None and bat is not None:
+            await self.set_cfg(interaction.guild.id, tinh_nang.value, bat)
+        cfg = await self.get_cfg(interaction.guild.id)
+        lines = [f"{'🟢' if cfg[k] else '🔴'} **{label}**" for k, label in FEATURE_LABELS.items()]
+        embed = discord.Embed(title="🛡️ Cấu hình AutoMod", description="\n".join(lines), color=discord.Color.blurple())
+        embed.set_footer(text="Đổi: /automod tinh_nang:<chọn> bat:True/False · Thêm từ cấm riêng: /tucam")
+        await respond(interaction, embed=embed)
+
+    @app_commands.command(name="tucam", description="Quản lý danh sách từ cấm riêng của server.")
+    @app_commands.describe(hanh_dong="Việc cần làm", tu="Từ / cụm từ (không cần khi xem)")
+    @app_commands.choices(hanh_dong=[
+        app_commands.Choice(name="Thêm từ cấm", value="them"),
+        app_commands.Choice(name="Xóa từ cấm", value="xoa"),
+        app_commands.Choice(name="Xem danh sách", value="xem"),
+    ])
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.guild_only()
+    async def tucam(self, interaction: discord.Interaction, hanh_dong: app_commands.Choice[str], tu: str = None):
+        if not has_perm(interaction.user, "manage_guild"):
+            return await deny(interaction, "Cần quyền quản lý server 🙅")
+        gid = interaction.guild.id
+        words, _rx = await self.get_custom(gid)
+        action = hanh_dong.value
+        if action == "xem":
+            body = ", ".join(f"`{w}`" for w in words) or "Chưa có từ nào (đang dùng danh sách mặc định của bot)."
+            return await respond(interaction, f"📕 **Từ cấm riêng của server:**\n{body}", ephemeral=True)
+        word = normalize(tu or "")
+        if not word or len(word) > 40:
+            return await deny(interaction, "Cần nhập `tu` (tối đa 40 ký tự).")
+        if action == "them":
+            if word in words:
+                return await respond(interaction, "Từ này đã có trong danh sách rồi.", ephemeral=True)
+            if len(words) >= 200:
+                return await deny(interaction, "Tối đa 200 từ cấm riêng.")
+            words = words + [word]
+            msg = f"✅ Đã thêm `{word}` vào từ cấm."
+        else:
+            if word not in words:
+                return await respond(interaction, "Từ này không có trong danh sách riêng.", ephemeral=True)
+            words = [w for w in words if w != word]
+            msg = f"🗑️ Đã bỏ `{word}` khỏi từ cấm."
+        await db.set_kv(gid, "badwords_custom", json.dumps(words, ensure_ascii=False))
+        self._custom.pop(gid, None)
+        await respond(interaction, msg, ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

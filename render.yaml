@@ -40,7 +40,12 @@ services:
       # /var/data/bot_data.db de du lieu nam tren dia ben vung.
       - key: DB_PATH
         value: bot_data.db
-      # Ai duoc dung /thongbao: "owner" = chi chu bot (OWNER_IDS),
-      # "owner_admin" = chu bot + nguoi co quyen Manage Server/Messages.
-      - key: ANNOUNCE_PERMISSION
-        value: owner
+      # Chu bot (OWNER_IDS) dieu khien bot bang cach NHAN RIENG (DM), vi du
+      # `thong bao: "..."` -> bot tu dang vao kenh thong-bao. Xem README.md.
+      # Bot tu dong DM file sao luu DB cho chu bot moi N gio (0 = tat).
+      - key: BACKUP_INTERVAL_HOURS
+        value: "24"
+      # Noi tu: "thongthuong" (nhan tu ghep/lay + cum tu quen thuoc co nghia)
+      # hoac "tudien" (khat khe: chi nhan tu co trong tu dien).
+      - key: WORDCHAIN_MODE
+        value: thongthuong

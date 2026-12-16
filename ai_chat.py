@@ -3,36 +3,30 @@ Cog AI Chat: nho lich su hoi thoai (luu trong SQLite, khong mat khi restart),
 doc anh/file, persona vui ve hoi che dieu.
 Bot tra loi khi: duoc @mention, nhan tin rieng (DM), hoac kenh da bat /chaton.
 """
-import asyncio
 import base64
 
 import discord
 from discord import app_commands
 from discord.ext import commands
-from openai import NotFoundError, OpenAI
 
+import ai_client
 import config
 import db
-
-
-def _build_gemini_client() -> OpenAI:
-    return OpenAI(
-        api_key=config.GEMINI_API_KEY or "missing-key",
-        base_url=config.GEMINI_BASE_URL,
-        timeout=config.GEMINI_TIMEOUT,
-        max_retries=2,
-    )
+import helpers
 
 
 class AIChat(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.gemini = _build_gemini_client()
         # Kenh dang o che do chat tu dong - cache RAM, dong bo voi DB de tra
         # loi nhanh tren hot path (on_message chay cho MOI tin nhan).
         self.active_channels: set = set()
 
     async def cog_load(self):
+        self.active_channels = await db.get_active_channels()
+
+    @commands.Cog.listener()
+    async def on_db_restored(self):
         self.active_channels = await db.get_active_channels()
 
     # --------------------- Tien ich ---------------------
@@ -57,33 +51,9 @@ class AIChat(commands.Cog):
             block += f"\nNhung nguoi duoc nhan trong tin nhan nay: {tagged}"
         return block
 
-    def _complete(self, messages: list):
-        """Gọi Gemini (chạy trong thread). Model chính 404 -> tự thử model dự phòng."""
-        models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
-        last_error = None
-        for model in models:
-            try:
-                return self.gemini.chat.completions.create(
-                    messages=messages,
-                    model=model,
-                    temperature=0.8,
-                    max_tokens=config.MAX_OUTPUT_TOKENS,
-                )
-            except NotFoundError as e:
-                print(f"[GEMINI] Model '{model}' khong con ({e}) - thu model du phong")
-                last_error = e
-        raise last_error
-
     async def split_and_send(self, target, text: str, reference=None):
-        """Gui tin nhan dai bang cach chia nho, tranh loi 2000 ky tu."""
-        if len(text) <= config.MAX_DISCORD_MSG:
-            if reference is not None:
-                await reference.reply(text)
-            else:
-                await target.send(text)
-            return
-        chunks = [text[i : i + config.MAX_DISCORD_MSG] for i in range(0, len(text), config.MAX_DISCORD_MSG)]
-        for i, chunk in enumerate(chunks):
+        """Gửi tin dài bằng cách chia nhỏ (ưu tiên cắt ở xuống dòng), tránh lỗi 2000 ký tự."""
+        for i, chunk in enumerate(helpers.chunk_text(text, config.MAX_DISCORD_MSG)):
             if i == 0 and reference is not None:
                 await reference.reply(chunk)
             else:
@@ -91,7 +61,11 @@ class AIChat(commands.Cog):
 
     # --------------------- Lenh slash ---------------------
     @app_commands.command(name="chaton", description="Bat che do bot tu chat trong kenh nay (khong can @bot).")
+    @app_commands.guild_only()
     async def chat_on(self, interaction: discord.Interaction):
+        if not helpers.has_perm(interaction.user, "manage_channels"):
+            await interaction.response.send_message("Cần quyền Manage Channels để bật chế độ này 🙅", ephemeral=True)
+            return
         cid = interaction.channel_id
         if cid in self.active_channels:
             await interaction.response.send_message("Minh da ngoi san trong kenh nay roi, cu tro chuyen thoai mai~ 😎")
@@ -104,7 +78,11 @@ class AIChat(commands.Cog):
             )
 
     @app_commands.command(name="chatoff", description="Tat che do tu dong, can @bot de chat lai.")
+    @app_commands.guild_only()
     async def chat_off(self, interaction: discord.Interaction):
+        if not helpers.has_perm(interaction.user, "manage_channels"):
+            await interaction.response.send_message("Cần quyền Manage Channels để tắt chế độ này 🙅", ephemeral=True)
+            return
         cid = interaction.channel_id
         if cid in self.active_channels:
             self.active_channels.discard(cid)
@@ -169,6 +147,11 @@ class AIChat(commands.Cog):
             return
 
         is_dm = isinstance(message.channel, discord.DMChannel)
+        if is_dm:
+            # Tin DM của chủ bot là lệnh (thông báo, !ban...) thì cog OwnerDM xử lý, không trả lời bằng AI
+            owner_cog = self.bot.get_cog("OwnerDM")
+            if owner_cog is not None and owner_cog.is_owner_command(message):
+                return
         is_mentioned = self.bot.user in message.mentions
         in_active = message.channel.id in self.active_channels
         if not (is_dm or is_mentioned or in_active):
@@ -235,8 +218,8 @@ class AIChat(commands.Cog):
 
         async with message.channel.typing():
             try:
-                resp = await asyncio.to_thread(self._complete, messages)
-                reply = resp.choices[0].message.content or "..."
+                resp = await ai_client.acomplete(messages, temperature=0.8)
+                reply = ai_client.reply_text(resp) or "..."
                 await db.add_chat_message(message.channel.id, message.author.id, "user", history_text, config.HISTORY_LENGTH)
                 await db.add_chat_message(message.channel.id, message.author.id, "assistant", reply, config.HISTORY_LENGTH)
                 await self.split_and_send(message.channel, reply, reference=message)

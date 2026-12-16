@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import db
+import helpers
 
 
 class Reminders(commands.Cog):
@@ -25,6 +26,10 @@ class Reminders(commands.Cog):
         self.check_reminders.cancel()
 
     async def cog_load(self):
+        self.reminders = await db.get_all_reminders()
+
+    @commands.Cog.listener()
+    async def on_db_restored(self):
         self.reminders = await db.get_all_reminders()
 
     # ---------------- Vong lap kiem tra ----------------
@@ -59,7 +64,7 @@ class Reminders(commands.Cog):
     # ---------------- Lenh ----------------
     @app_commands.command(name="remind", description="Dat loi nhac nho sau mot khoang thoi gian.")
     @app_commands.describe(
-        thoi_gian="VD: 10m, 2h, 1d, 30s",
+        thoi_gian="VD: 10m, 2h, 1d, 30s, 1h30m",
         noi_dung="Noi dung can nhac",
         dm="True = nhan qua tin nhan rieng",
     )
@@ -90,14 +95,14 @@ class Reminders(commands.Cog):
             }
         )
         when = f"<t:{int(fire_at)}:f>"  # Discord tự đổi sang múi giờ của người xem
-        mode = "qua DM" if dm else f"tai {interaction.channel.mention}"
+        mode = "qua DM" if dm else f"tai {getattr(interaction.channel, 'mention', 'kenh nay')}"
         await interaction.response.send_message(
             f"⏰ Da hen gio! **{noi_dung.strip()}** - se nhac ban **{when}** {mode}."
         )
 
     @app_commands.command(name="remindlist", description="Xem danh sach nhac nho cua ban.")
     async def remindlist(self, interaction: discord.Interaction):
-        mine = [r for r in self.reminders if r["user_id"] == interaction.user.id]
+        mine = sorted((r for r in self.reminders if r["user_id"] == interaction.user.id), key=lambda r: r["fire_at"])
         if not mine:
             await interaction.response.send_message("Ban khong co loi nhac nho nao het. That su quen lam~ 😴")
             return
@@ -121,19 +126,8 @@ class Reminders(commands.Cog):
     # ---------------- Tien ich ----------------
     @staticmethod
     def parse_time(text: str):
-        """'10m' -> 600, '2h' -> 7200, '1d' -> 86400, '30s' -> 30."""
-        text = text.strip().lower()
-        if len(text) < 2:
-            return None
-        unit = text[-1]
-        try:
-            num = float(text[:-1])
-        except ValueError:
-            return None
-        mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-        if unit not in mult:
-            return None
-        return int(num * mult[unit])
+        """'10m' -> 600, '2h' -> 7200, '1d' -> 86400, '30s' -> 30, '1h30m' -> 5400."""
+        return helpers.parse_duration(text)
 
 
 async def setup(bot: commands.Bot):
