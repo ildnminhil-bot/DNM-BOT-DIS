@@ -7,8 +7,8 @@ Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được tr
   Thứ tự kiểm tra: admin cho/cấm → từ điển `data/tu_dien.txt` → cache → hỏi Gemini. AI lỗi/mất mạng thì bot báo ⚠️ và **không tính lượt** (không cho qua bừa).
   Trạng thái ván chơi được lưu, restart bot không mất.
 - **Chủ bot điều khiển qua tin nhắn riêng (DM)**: thông báo, ban/kick/mute, gửi tin, sao lưu… Lệnh `/thongbao` đã bỏ.
-- **Quản lý**: AutoMod (từ tục, link mời, spam, tag hàng loạt), warn/unwarn, mute/kick/ban có kiểm tra phân cấp role, khóa kênh, giao/thu role, danh sách ban, log tin nhắn xóa/sửa, báo cáo vi phạm, `/serverconfig`.
-- **Level/XP**, **chào mừng/tạm biệt/auto-role**, `/help` dạng menu, `/afk`, `/roleinfo`, `/channelinfo`, thêm game vui (`/rps`, `/choose`, `/rate`, `/ship`).
+- **Quản lý**: AutoMod (từ tục, link mời, spam, tag hàng loạt — mặc định TẮT, bật bằng `/automod`), warn/unwarn, mute/kick/ban có kiểm tra phân cấp role, khóa kênh, giao/thu role, danh sách ban, log tin nhắn xóa/sửa, báo cáo vi phạm, `/serverconfig`.
+- **Level/XP** (mặc định tắt, bật bằng `/level_cauhinh`), **chào mừng/tạm biệt/auto-role**, `/help` dạng menu, `/afk`, `/roleinfo`, `/channelinfo`, thêm game vui (`/rps`, `/choose`, `/rate`, `/ship`).
 - **Tự sao lưu dữ liệu** gửi DM cho chủ bot (vì Render free xóa ổ đĩa khi deploy).
 
 ## Lệnh nhắn riêng cho bot (chỉ ID trong `OWNER_IDS`)

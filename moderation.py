@@ -46,12 +46,12 @@ SCOLD_MESSAGES = [
 ]
 
 WARN_JOKES = [
-    "Một lần cảnh cáo dành cho **{user}**. Tích lũy đủ 3 lần là có phần thưởng đặc biệt~ 🎁",
-    "**{user}** nhận thêm 1 vết đen. {count}/3 rồi đấy, cố gắng thêm chút nữa! 😏",
+    "Một lần cảnh cáo dành cho **{user}**. Cố giữ nếp sống đẹp nhé~ 🎁",
+    "**{user}** nhận thêm 1 vết đen. Tổng cộng {count} lần rồi đấy! 😏",
     "Cảnh cáo thứ {count} cho **{user}**. Server này có luật, đều có kèm hết.",
 ]
 
-DEFAULTS = {**config.AUTOMOD_DEFAULTS, "logmsg": True}
+DEFAULTS = {**config.AUTOMOD_DEFAULTS, "logmsg": False}
 FEATURE_LABELS = {
     "profanity": "Lọc từ tục",
     "invites": "Chặn link mời Discord",
@@ -184,7 +184,7 @@ class Moderation(commands.Cog):
 
     # ---------------- Cảnh cáo (dùng chung cho /warn, AutoMod, DM chủ bot) ----------------
     async def issue_warn(self, guild, member, reason: str, moderator: str, channel=None,
-                         escalate: bool = True, notify: bool = True) -> int:
+                         escalate: bool = False, notify: bool = True) -> int:
         count = await db.add_warn(guild.id, member.id, f"[{time.strftime('%d/%m %H:%M')}] {reason}")
         await self.log_action(guild, "⚠️ Cảnh cáo", discord.Color.yellow(), member.mention, moderator, reason,
                               extra=f"Tổng: {count}")
@@ -274,9 +274,9 @@ class Moderation(commands.Cog):
             return
         scold = SCOLD_MESSAGES[message.author.id % len(SCOLD_MESSAGES)]
         await message.channel.send(scold.format(user=message.author.mention), delete_after=15)
-        # Chỉ ghi nhận cảnh cáo (không tự mute) - giữ đúng hành vi cũ của bộ lọc
-        await self.issue_warn(message.guild, message.author, f"Từ cấm: {', '.join(found)}", "AutoMod",
-                              escalate=False, notify=False)
+        # Chỉ xóa tin + nhắc nhở. KHÔNG tự ghi cảnh cáo / tự mute: admin tự quyết bằng /warn, /mute
+        await self.log_action(message.guild, "🧼 AutoMod: từ cấm", discord.Color.orange(), message.author.mention,
+                              "AutoMod", extra=f"Từ: {', '.join(found)}")
 
     # ---------------- Log tin nhắn xóa / sửa ----------------
     @commands.Cog.listener()
@@ -313,7 +313,7 @@ class Moderation(commands.Cog):
         await self.log(after.guild, embed)
 
     # ==================== Lệnh: cảnh cáo ====================
-    @app_commands.command(name="warn", description="Cảnh cáo một thành viên (đủ 3 lần tự động mute 10 phút).")
+    @app_commands.command(name="warn", description="Cảnh cáo một thành viên (chỉ ghi hồ sơ, không tự động phạt).")
     @app_commands.describe(user="Người bị cảnh cáo", ly_do="Lý do")
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.guild_only()
@@ -324,7 +324,7 @@ class Moderation(commands.Cog):
         if block:
             return await deny(interaction, f"🚫 {block}")
         await interaction.response.defer()
-        count = await self.issue_warn(interaction.guild, user, ly_do, interaction.user.mention, channel=interaction.channel)
+        count = await self.issue_warn(interaction.guild, user, ly_do, interaction.user.mention)
         joke = WARN_JOKES[count % len(WARN_JOKES)]
         await interaction.followup.send(f"⚠️ {joke.format(user=user.mention, count=count)}\n📋 Lý do: *{ly_do}*")
 

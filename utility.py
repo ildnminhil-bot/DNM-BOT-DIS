@@ -26,7 +26,7 @@ def _help_pages(show_owner: bool) -> dict:
             "`/clear` `/reset` — xóa lịch sử / xóa dữ liệu của bạn\n"
             "`/settings` — xem cài đặt")),
         "mod": ("🛡️ Quản lý (Admin/Mod)", (
-            "`/warn` `/warns` `/unwarn` `/clearwarns` — cảnh cáo (đủ 3 lần tự mute 10 phút)\n"
+            "`/warn` `/warns` `/unwarn` `/clearwarns` — cảnh cáo (chỉ ghi hồ sơ, bạn tự quyết hình phạt)\n"
             "`/mute` `/unmute` `/kick` `/ban` `/unban` `/banlist`\n"
             "`/purge` — xóa hàng loạt (lọc theo người / bot / từ khóa)\n"
             "`/slowmode` `/lock` `/unlock` — kiểm soát kênh\n"

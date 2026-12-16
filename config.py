@@ -56,7 +56,7 @@ TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
 BOT_VERSION = "v7.0.0"
-SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@admin")
+SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 
 # ---------- Tính cách mặc định của bot ----------
 DEFAULT_PERSONA = (
@@ -119,7 +119,8 @@ WORDCHAIN_RETRY_COOLDOWN = 3.0            # giây chờ giữa 2 lần thử sai
 WORDCHAIN_SHOW_MEANING = _env_bool("WORDCHAIN_SHOW_MEANING", True)
 
 # ---------- Tự động kiểm duyệt (AutoMod) ----------
-AUTOMOD_DEFAULTS = {"profanity": True, "invites": True, "spam": True, "mentions": True}
+# Mặc định TẮT hết: admin tự bật bằng /automod khi cần
+AUTOMOD_DEFAULTS = {"profanity": False, "invites": False, "spam": False, "mentions": False}
 SPAM_MAX_MESSAGES = 6        # >= 6 tin trong SPAM_WINDOW giây => spam
 SPAM_WINDOW = 6.0
 SPAM_DUPLICATES = 4          # cùng 1 nội dung >= 4 lần trong 20 giây => spam

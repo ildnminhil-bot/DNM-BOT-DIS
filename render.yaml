@@ -35,7 +35,7 @@ services:
       - key: OWNER_IDS
         sync: false
       - key: SUPPORT_CONTACT
-        value: "@admin"
+        value: "@demtrangtron"
       # DB_PATH: duong dan file SQLite. Neu ban mo "disk" o tren, doi thanh
       # /var/data/bot_data.db de du lieu nam tren dia ben vung.
       - key: DB_PATH

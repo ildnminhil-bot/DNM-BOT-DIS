@@ -54,7 +54,7 @@ class Levels(commands.Cog):
     async def get_cfg(self, guild_id: int) -> dict:
         if guild_id in self._cfg:
             return self._cfg[guild_id]
-        cfg = {"enabled": True, "announce": True}
+        cfg = {"enabled": False, "announce": True}
         raw = await db.get_kv(guild_id, "levels")
         if raw:
             try:
