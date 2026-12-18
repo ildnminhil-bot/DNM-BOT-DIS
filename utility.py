@@ -49,6 +49,11 @@ def _help_pages(show_owner: bool) -> dict:
             "**Level:** chat để nhận XP.\n"
             "`/rank` `/topxp` — xem cấp & bảng xếp hạng\n"
             "`/level_thuong` `/level_thuong_xoa` `/level_cauhinh` `/xp_dat` — dành cho admin")),
+        "aitool": ("🧠 AI & Tiện ích", (
+            "`/hoi` — hỏi AI một câu · `/dich` — dịch · `/tomtat` — tóm tắt\n"
+            "`/vietlai` — viết lại theo phong cách · `/giaithich` — giải thích dễ hiểu\n"
+            "`/calc` — máy tính · `/timestamp` — mốc giờ Discord · `/random` — số ngẫu nhiên\n"
+            "`/aistatus` — admin xem tình trạng AI")),
         "remind": ("⏰ Nhắc nhở", (
             "`/remind 10m uống nước` — hẹn giờ nhắc (hỗ trợ `30s` `10m` `2h` `1d` `1h30m`, tối đa 30 ngày, có thể nhắc qua DM)\n"
             "`/remindlist` — xem danh sách\n"

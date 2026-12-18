@@ -1,5 +1,5 @@
 """
-Bot Discord + Gemini - v7.0.0
+Bot Discord + Gemini - v7.1.0
 Chạy trên Render (Web Service): python main.py
 
 Điểm quan trọng để chạy ổn trên Render:
@@ -39,6 +39,7 @@ EXTENSIONS = (
     "cogs.owner",
     "cogs.welcome",
     "cogs.levels",
+    "cogs.ai_tools",
 )
 
 

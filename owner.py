@@ -32,6 +32,7 @@ from typing import Optional
 import discord
 from discord.ext import commands, tasks
 
+import ai_client
 import config
 import db
 import helpers
@@ -61,6 +62,8 @@ _ALIASES = [
     ("backup", ("sao luu", "saoluu", "backup")),
     ("restore", ("khoi phuc", "khoiphuc", "restore")),
     ("sync", ("dong bo", "dongbo", "sync")),
+    ("aitest", ("kiem tra ai", "kiemtraai", "testai", "aitest")),
+    ("model", ("mo hinh", "model")),
     ("ban", ("ban",)),
     ("unban", ("unban",)),
     ("kick", ("kick",)),
@@ -177,6 +180,8 @@ HELP_TEXT = (
     "   (tên có khoảng trắng: `!ban Nguyễn Văn A: lý do`)\n\n"
     "🎭 `!trangthai: nội dung` (hoặc `!trangthai: mặc định`)\n"
     "📊 `!thongke` · 🔄 `!dongbo` (đồng bộ lệnh /)\n"
+    "🤖 `!kiemtraai` — thử các model Gemini, xem cái nào còn sống\n"
+    "🤖 `!model` xem · `!model <tên>` đổi nóng · `!model mặc định` về như cũ\n"
     "💾 `!saoluu` — gửi file sao lưu dữ liệu · `!khoiphuc` + đính kèm file → khôi phục\n"
     "❓ `!lenh` — xem lại bảng này"
 )
@@ -319,7 +324,7 @@ class OwnerDM(commands.Cog):
         embed.add_field(name="Thành viên", value=f"~{members}", inline=True)
         embed.add_field(name="Độ trễ", value=f"{round(self.bot.latency * 1000)}ms", inline=True)
         embed.add_field(name="Chạy được", value=helpers.fmt_duration(time.time() - self.bot.start_time), inline=True)
-        embed.add_field(name="Model AI", value=config.GEMINI_MODEL, inline=True)
+        embed.add_field(name="Model AI", value=ai_client.get_override() or config.GEMINI_MODEL, inline=True)
         embed.add_field(name="Phiên bản", value=config.BOT_VERSION, inline=True)
         embed.add_field(name="Dung lượng DB", value=f"{db.db_size_bytes() / 1024:.0f} KB", inline=True)
         if counts:
@@ -329,6 +334,49 @@ class OwnerDM(commands.Cog):
                 inline=False,
             )
         await message.channel.send(embed=embed)
+
+    # ------------------------------------------------------------ Gemini
+    async def cmd_aitest(self, message, cmd):
+        await self._say(message, "🔎 Đang thử các model Gemini, đợi mình chút...")
+        names = []
+        for m in [ai_client.get_override(), config.GEMINI_MODEL, *config.GEMINI_FALLBACK_MODELS, *ai_client.list_models()]:
+            if m and m not in names:
+                names.append(m)
+        lines = []
+        for name in names[:8]:
+            ok, info = await ai_client.probe(name)
+            lines.append(f"{'🟢' if ok else '🔴'} `{name}` — {info}")
+        st = ai_client.status()
+        lines.append("")
+        lines.append(f"Đang dùng: **{st['override'] or st['config_model']}**" + (" (do bạn chọn bằng !model)" if st["override"] else ""))
+        if st["last_error"]:
+            lines.append(f"Lỗi gần nhất: `{st['last_error'][:200]}`")
+        lines.append("Đổi model: `!model <tên>` (chọn 1 cái 🟢 ở trên)")
+        await self._say(message, "\n".join(lines))
+
+    async def cmd_model(self, message, cmd):
+        arg = strip_quotes(cmd.body or cmd.args).strip()
+        if not arg:
+            st = ai_client.status()
+            now = st["override"] or st["config_model"]
+            await self._say(message, (
+                f"🤖 Model đang dùng: **{now}**" + (" (bạn đã chọn)" if st["override"] else " (mặc định từ cấu hình)") + "\n"
+                f"Dự phòng: {', '.join(f'`{m}`' for m in config.GEMINI_FALLBACK_MODELS) or '—'}\n"
+                "Đổi: `!model gemini-3.8-flash` · Về mặc định: `!model mặc định` · Kiểm tra: `!kiemtraai`"))
+            return
+        if helpers.norm_key(arg) in ("mac dinh", "reset", "default"):
+            await db.delete_kv(0, "gemini_model")
+            ai_client.set_override(None)
+            await self._say(message, f"✅ Về model mặc định: **{config.GEMINI_MODEL}**")
+            return
+        name = arg.replace("models/", "").split()[0]
+        ok, info = await ai_client.probe(name)
+        if not ok:
+            await self._say(message, f"❌ Model `{name}` không dùng được ({info}). Chạy `!kiemtraai` để xem model nào còn sống.")
+            return
+        await db.set_kv(0, "gemini_model", name)
+        ai_client.set_override(name)
+        await self._say(message, f"✅ Đã đổi sang **{name}** (thử gọi thành công). Lưu trong DB nên restart vẫn giữ.")
 
     async def cmd_sync(self, message, cmd):
         synced = await self.bot.tree.sync()

@@ -4,6 +4,7 @@ doc anh/file, persona vui ve hoi che dieu.
 Bot tra loi khi: duoc @mention, nhan tin rieng (DM), hoac kenh da bat /chaton.
 """
 import base64
+import time
 
 import discord
 from discord import app_commands
@@ -21,13 +22,16 @@ class AIChat(commands.Cog):
         # Kenh dang o che do chat tu dong - cache RAM, dong bo voi DB de tra
         # loi nhanh tren hot path (on_message chay cho MOI tin nhan).
         self.active_channels: set = set()
+        self._last_ask: dict = {}   # user_id -> thời điểm hỏi gần nhất (chống spam làm cạn quota)
 
     async def cog_load(self):
         self.active_channels = await db.get_active_channels()
+        ai_client.set_override(await db.get_kv(0, "gemini_model"))
 
     @commands.Cog.listener()
     async def on_db_restored(self):
         self.active_channels = await db.get_active_channels()
+        ai_client.set_override(await db.get_kv(0, "gemini_model"))
 
     # --------------------- Tien ich ---------------------
     def strip_mention(self, text: str) -> str:
@@ -159,12 +163,21 @@ class AIChat(commands.Cog):
 
         user_text = self.strip_mention(message.content)
         if not user_text and not message.attachments:
-            await message.add_reaction("👀")
+            await helpers.safe_react(message, "👀")
             return
+
+        # Chống spam: mỗi người tối thiểu 3 giây giữa 2 lần hỏi AI
+        now = time.time()
+        if now - self._last_ask.get(message.author.id, 0) < 3:
+            await helpers.safe_react(message, "🕐")
+            return
+        self._last_ask[message.author.id] = now
+        if len(self._last_ask) > 2000:
+            self._last_ask = {k: v for k, v in self._last_ask.items() if now - v < 60}
 
         try:
             await message.add_reaction("⏳")
-        except discord.Forbidden:
+        except (discord.Forbidden, discord.HTTPException):
             pass
 
         # Doc dinh kem: anh + file text
@@ -226,16 +239,15 @@ class AIChat(commands.Cog):
                 try:
                     await message.remove_reaction("⏳", self.bot.user)
                     await message.add_reaction("✅")
-                except discord.Forbidden:
+                except (discord.Forbidden, discord.HTTPException):
                     pass
             except Exception as e:
-                err = str(e)
-                print(f"[GEMINI LOI] {err}")
-                await message.channel.send(f"⚠️ **Loi tu Gemini:** `{err[:400]}`")
+                print(f"[GEMINI LOI] {type(e).__name__}: {str(e)[:300]}")
+                await helpers.safe_reply(message, ai_client.friendly_error(e))
                 try:
                     await message.remove_reaction("⏳", self.bot.user)
                     await message.add_reaction("❌")
-                except discord.Forbidden:
+                except (discord.Forbidden, discord.HTTPException):
                     pass
 
 

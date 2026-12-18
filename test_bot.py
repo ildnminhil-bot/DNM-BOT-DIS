@@ -2,7 +2,7 @@
 Script tự kiểm tra lỗi - CHẠY SAU MỖI LẦN SỬA CODE:
     python test_bot.py
 
-Kiểm tra: cú pháp, import, nạp 10 cogs, đăng ký lệnh slash, bộ lọc từ cấm,
+Kiểm tra: cú pháp, import, nạp 11 cogs, đăng ký lệnh slash, bộ lọc từ cấm,
 parse thời gian, phân tích lệnh DM của chủ bot, kiểm tra nghĩa nối từ (giả lập AI),
 luồng chơi nối từ đầy đủ, hàm đọc/ghi SQLite (db.py) và sao lưu/khôi phục.
 Không cần token thật, không gọi mạng; dùng 1 file SQLite tạm riêng (xóa sau khi test xong).
@@ -89,6 +89,7 @@ try:
     cmds = {c.name for c in main.bot.tree.get_commands()}
     need = {
         "chaton", "chatoff", "warn", "unwarn", "ban", "remind", "8ball", "poll", "help", "ping", "setkenh",
+        "hoi", "dich", "tomtat", "vietlai", "giaithich", "aistatus", "calc", "timestamp", "random",
         "role_them", "role_xoa", "role_panel", "noitu_reset", "noitu_bxh", "noitu_trangthai", "noitu_kiemtra",
         "noitu_goiy", "noitu_tudien", "lock", "unlock", "nick", "giaorole", "thurole", "banlist", "automod",
         "tucam", "serverconfig", "welcome_set", "autorole", "rank", "topxp", "afk", "rps", "ship",
@@ -457,6 +458,119 @@ finally:
     for suffix in ("", ".bak", ".restore_tmp"):
         if os.path.exists(TEST_DB + suffix):
             os.remove(TEST_DB + suffix)
+
+print("== 11. Gemini: chịu lỗi & model ==")
+try:
+    import openai
+    import ai_client
+    from types import SimpleNamespace as NS
+    from cogs.ai_tools import safe_calc, fmt_number, parse_vn_datetime
+
+    check("model mặc định là gemini-3.8-flash", config.GEMINI_MODEL == "gemini-3.8-flash" or os.getenv("GEMINI_MODEL"))
+    check("model dự phòng không còn gemini-2.5", not any("2.5" in m for m in config.GEMINI_FALLBACK_MODELS))
+
+    def reply(text, finish="stop"):
+        return NS(choices=[NS(message=NS(content=text), finish_reason=finish)])
+
+    class FakeCompletions:
+        def __init__(self, script): self.script, self.calls = script, []
+        def create(self, **kw):
+            self.calls.append(kw)
+            act = self.script.get(kw["model"], reply("ok"))
+            if callable(act): act = act(kw)
+            if isinstance(act, Exception): raise act
+            return act
+
+    class FakeClient:
+        def __init__(self, script, models=()):
+            self.chat = NS(completions=FakeCompletions(script))
+            self.models = NS(list=lambda: [NS(id="models/" + m) for m in models])
+        def with_options(self, **kw): return self
+
+    def setup_fake(script, models=()):
+        fc = FakeClient(script, models)
+        ai_client._client = fc
+        ai_client._dead_until.clear(); ai_client._discovered.clear(); ai_client._discovered_at = 0
+        ai_client._last_good = None; ai_client.set_override(None)
+        return fc
+
+    NF, RL, SE = openai.NotFoundError("404"), openai.RateLimitError("429"), openai.InternalServerError("503")
+    M0, M1, M2 = config.GEMINI_MODEL, *config.GEMINI_FALLBACK_MODELS[:2]
+
+    fc = setup_fake({M0: NF})
+    r = ai_client.complete([{"role": "user", "content": "hi"}])
+    check("model chính 404 -> chuyển model dự phòng", ai_client.reply_text(r) == "ok" and fc.chat.completions.calls[-1]["model"] == M1)
+    n = len(fc.chat.completions.calls)
+    ai_client.complete([{"role": "user", "content": "hi"}])
+    check("model 404 bị nhớ 'chết', lần sau không gọi lại", all(c["model"] != M0 for c in fc.chat.completions.calls[n:]))
+
+    setup_fake({M0: RL, M1: SE})
+    check("429 + 503 -> vẫn có model thứ ba trả lời", ai_client.reply_text(ai_client.complete([{"role": "user", "content": "x"}])) == "ok")
+
+    setup_fake({m: NF for m in (M0, *config.GEMINI_FALLBACK_MODELS)}, models=["gemini-3.9-flash", "gemini-3.8-flash-tts", "gemini-3.9-flash-live", "gemini-3.8-flash-lite"])
+    r = ai_client.complete([{"role": "user", "content": "x"}])
+    check("mọi model 404 -> tự dò model mới (bỏ tts/live)", ai_client.reply_text(r) == "ok" and ai_client._last_good == "gemini-3.9-flash")
+
+    setup_fake({m: NF for m in (M0, *config.GEMINI_FALLBACK_MODELS)})
+    try:
+        ai_client.complete([{"role": "user", "content": "x"}]); got = None
+    except ai_client.AIError as e:
+        got = e.kind
+    check("hết cách -> AIError(notfound) + câu báo tiếng Việt", got == "notfound" and "!kiemtraai" in ai_client.friendly_error(ai_client.AIError("notfound")))
+
+    fc = setup_fake({M0: openai.AuthenticationError("bad key")})
+    try:
+        ai_client.complete([{"role": "user", "content": "x"}]); got = None
+    except ai_client.AIError as e:
+        got = e.kind
+    check("key sai -> báo ngay, không thử model khác", got == "auth" and len(fc.chat.completions.calls) == 1)
+
+    def reject_reasoning(kw):
+        return openai.BadRequestError("reasoning_effort unsupported") if "reasoning_effort" in kw else reply("ok")
+    fc = setup_fake({M0: reject_reasoning})
+    check("400 do reasoning_effort -> gọi lại không có tham số đó", ai_client.reply_text(ai_client.complete([{"role": "user", "content": "x"}])) == "ok")
+
+    seq = {"n": 0}
+    def thinking(kw):
+        seq["n"] += 1
+        return reply("", "length") if kw["max_tokens"] < 1000 else reply("xong")
+    fc = setup_fake({M0: thinking})
+    r = ai_client.complete([{"role": "user", "content": "x"}], max_tokens=300)
+    check("model nghĩ hết token (rỗng) -> tự gọi lại với giới hạn lớn hơn", ai_client.reply_text(r) == "xong")
+
+    fc = setup_fake({})
+    ai_client.set_override("gemini-custom")
+    ai_client.complete([{"role": "user", "content": "x"}])
+    check("model do chủ bot chọn (!model) được ưu tiên", fc.chat.completions.calls[-1]["model"] == "gemini-custom")
+    ai_client.set_override(None)
+
+    check("friendly_error: 429", "hết lượt" in ai_client.friendly_error(ai_client.AIError("quota")))
+    check("friendly_error: lỗi lạ không lộ chi tiết", "Traceback" not in ai_client.friendly_error(RuntimeError("secret-key-123")) and "secret" not in ai_client.friendly_error(RuntimeError("secret-key-123")))
+
+    check("calc cơ bản", safe_calc("(12+8)*3/4") == 15 and safe_calc("2^10") == 1024 and safe_calc("5 x 3") == 15)
+    check("calc định dạng", fmt_number(safe_calc("1000*1000")) == "1.000.000" and fmt_number(safe_calc("1/4")) == "0.25")
+    bad = 0
+    for expr in ("__import__('os')", "2**9999", "10**100**100", "1/0", "abc", "(1+", "9"*200):
+        try:
+            safe_calc(expr)
+        except ValueError:
+            bad += 1
+    check("calc chặn mã độc / lũy thừa khổng lồ / chia 0", bad == 7, f"chặn {bad}/7")
+    dt = parse_vn_datetime("25/12/2026", "20:30")
+    import datetime as _dt
+    check("timestamp: 25/12/2026 20:30 giờ VN = 13:30 UTC", dt == _dt.datetime(2026, 12, 25, 13, 30, tzinfo=_dt.timezone.utc))
+    from cogs.owner import parse_owner_command
+    c1, c2, c3 = parse_owner_command("!model gemini-3.8-flash"), parse_owner_command("!kiemtraai"), parse_owner_command("!model mặc định")
+    check("DM: !model / !kiemtraai", c1 and c1.name == "model" and c1.args == "gemini-3.8-flash" and c2 and c2.name == "aitest" and c3 and c3.name == "model")
+    try:
+        parse_vn_datetime("31/02/2026", ""); ok = False
+    except ValueError:
+        ok = True
+    check("timestamp: ngày sai bị từ chối", ok)
+except Exception as e:  # noqa: BLE001
+    import traceback
+    traceback.print_exc()
+    check("phần Gemini/AI tools", False, repr(e))
 
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)

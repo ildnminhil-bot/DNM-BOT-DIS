@@ -17,15 +17,19 @@ def _env_bool(name: str, default: bool) -> bool:
 # ---------- Token / API ----------
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")  # đổi model qua env nếu cần
+# Google gỡ model cũ khá nhanh (gemini-3.5-flash, 2.5-flash... đã/đang bị tắt). Model hiện hành: gemini-3.8-flash.
+# Chủ bot đổi nóng bằng DM `!model <tên>` không cần deploy lại.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Nếu model chính bị Google gỡ (lỗi 404) hoặc hết quota (429), bot tự thử lần lượt các model này
 GEMINI_FALLBACK_MODELS = [
     m.strip()
-    for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-2.5-flash,gemini-2.5-flash-lite").split(",")
+    for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",")
     if m.strip()
 ]
 # Model "thinking" tính cả phần suy nghĩ vào giới hạn token -> để dư kẻo câu trả lời bị rỗng
 MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "4096"))
+# Mức "suy nghĩ" của model: low = nhanh, ít tốn quota. Để trống để dùng mặc định của Google.
+GEMINI_REASONING = os.getenv("GEMINI_REASONING", "low").strip()
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "60"))
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -55,7 +59,7 @@ MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v7.0.0"
+BOT_VERSION = "v7.1.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 
 # ---------- Tính cách mặc định của bot ----------

@@ -2,6 +2,15 @@
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
+## v7.1.0 — sửa lỗi Gemini
+- **Nguyên nhân lỗi:** Google đã tắt `gemini-3.5-flash` và `gemini-2.5-flash/flash-lite` (bản cũ dùng đúng các model này nên báo lỗi liên tục). Mặc định mới: `gemini-3.8-flash`, dự phòng `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`.
+- **Nếu Render có biến `GEMINI_MODEL` cũ, sửa thành `gemini-3.8-flash` (hoặc xóa biến) — biến môi trường ghi đè mặc định trong code.**
+- Tự chuyển model khi 404/429/quá tải, tự dò model mới nếu Google lại đổi tên, tự gọi lại khi model "nghĩ" hết token, báo lỗi tiếng Việt dễ hiểu (không còn dán lỗi kỹ thuật vào kênh).
+- Chủ bot (DM): `!kiemtraai` thử từng model · `!model <tên>` đổi nóng không cần deploy · `!model mặc định`. Admin server: `/aistatus`.
+- Lệnh mới: `/hoi`, `/dich`, `/tomtat`, `/vietlai`, `/giaithich` (AI một lần), `/calc`, `/timestamp`, `/random`.
+- Mỗi người cách nhau 3 giây giữa 2 lần hỏi AI để không cạn quota miễn phí.
+- Biến mới: `GEMINI_REASONING` (mặc định `low`).
+
 ## Có gì mới ở v7.0.0
 - **Nối từ có kiểm tra nghĩa**: từ phải đúng 2 tiếng, nối đúng tiếng cuối, chưa dùng, không tục, và *có nghĩa rõ ràng* thì mới được tính.
   Thứ tự kiểm tra: admin cho/cấm → từ điển `data/tu_dien.txt` → cache → hỏi Gemini. AI lỗi/mất mạng thì bot báo ⚠️ và **không tính lượt** (không cho qua bừa).
@@ -25,6 +34,7 @@ Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được tr
 | `!trangthai: nội dung` | đổi trạng thái bot (`mặc định` để trả về) |
 | `!thongke` · `!dongbo` | thống kê · đồng bộ lệnh `/` |
 | `!saoluu` · `!khoiphuc` (kèm file) | sao lưu / khôi phục dữ liệu |
+| `!kiemtraai` · `!model [tên]` | thử / đổi model Gemini |
 | `!lenh` | xem lại bảng này |
 
 Vì sao các lệnh còn lại cần dấu `!`: để câu chat thường như "ban đầu mình…" không bị hiểu nhầm là lệnh.
