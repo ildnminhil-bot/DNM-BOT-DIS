@@ -19,6 +19,7 @@ Tin nhắn DM của chủ bot không phải lệnh vẫn được AI trả lời
 import asyncio
 import datetime
 import io
+import json
 import os
 import re
 import shutil
@@ -56,6 +57,11 @@ _ALIASES = [
     ("say", ("gui", "say", "noi")),
     ("dm", ("nhan rieng", "nhan", "dm")),
     ("status", ("trang thai", "trangthai", "status")),
+    ("thought", ("suy nghi", "suynghi", "thought")),
+    ("online", ("hoat dong", "hoatdong", "online")),
+    ("bio", ("gioi thieu", "bio", "about")),
+    ("rename", ("doi ten", "doiten", "ten bot", "tenbot")),
+    ("avatar", ("anh dai dien", "avatar")),
     ("servers", ("may chu", "server", "servers")),
     ("stats", ("thong ke", "thongke", "stats")),
     ("help", ("lenh", "tro giup", "help", "menu")),
@@ -178,7 +184,11 @@ HELP_TEXT = (
     "🔨 `!ban <ID/tên> [lý do]` · `!unban <ID>` · `!kick <ID/tên> [lý do]`\n"
     "🔇 `!mute <ID/tên> [phút|1h] [lý do]` · `!unmute <ID/tên>` · `!warn <ID/tên> [lý do]`\n"
     "   (tên có khoảng trắng: `!ban Nguyễn Văn A: lý do`)\n\n"
-    "🎭 `!trangthai: nội dung` (hoặc `!trangthai: mặc định`)\n"
+    "🎭 `!trangthai: nội dung` — hiện \"Đang xem ...\" (thêm loại: `!trangthai xem|choi|nghe|thi: nội dung`)\n"
+    "💭 `!suynghi: nội dung` — dòng suy nghĩ (custom status) · `!trangthai: mặc định` để reset\n"
+    "🟢 `!hoatdong online|vang|ban` — chấm trạng thái (online / vắng mặt / đừng làm phiền)\n"
+    "📝 `!bio: nội dung` — đổi phần Giới thiệu (About me) của bot, tối đa 400 ký tự\n"
+    "🏷️ `!doiten: tên mới` · 🖼️ `!avatar` kèm 1 ảnh — đổi tên / ảnh đại diện\n"
     "📊 `!thongke` · 🔄 `!dongbo` (đồng bộ lệnh /)\n"
     "🤖 `!kiemtraai` — thử các model Gemini, xem cái nào còn sống\n"
     "🤖 `!model` xem · `!model <tên>` đổi nóng · `!model mặc định` về như cũ\n"
@@ -557,21 +567,105 @@ class OwnerDM(commands.Cog):
         except discord.NotFound:
             await self._say(message, "Không tìm thấy người dùng này.")
 
-    # ------------------------------------------------------------ !trangthai
+    # ------------------------------------------------------------ hồ sơ bot: trạng thái, suy nghĩ, bio, tên, avatar
+    _TYPE_WORDS = {"xem": "watching", "watch": "watching", "choi": "playing", "play": "playing",
+                   "nghe": "listening", "listen": "listening", "thi": "competing", "compete": "competing"}
+    _STATUS_WORDS = {"online": "online", "on": "online", "vang": "idle", "idle": "idle", "treo": "idle",
+                     "ban": "dnd", "dnd": "dnd", "khong lam phien": "dnd"}
+
+    async def _save_presence(self, **changes) -> dict:
+        data = helpers.load_presence(await db.get_kv(0, "presence"))
+        data.update(changes)
+        await db.set_kv(0, "presence", json.dumps(data, ensure_ascii=False))
+        await self.bot.apply_presence()
+        return data
+
     async def cmd_status(self, message, cmd):
-        text = strip_quotes(cmd.body or cmd.args)
+        raw = (cmd.args + (" " + cmd.body if cmd.body else "")).strip() if not cmd.has_colon else cmd.body
+        ptype = "watching"
+        if cmd.has_colon and cmd.args.strip():              # !trangthai nghe: nội dung
+            word = helpers.norm_key(cmd.args)
+            if word not in self._TYPE_WORDS:
+                await self._say(message, "Loại hợp lệ: `xem`, `choi`, `nghe`, `thi`. Ví dụ: `!trangthai nghe: nhạc lofi`")
+                return
+            ptype = self._TYPE_WORDS[word]
+        text = strip_quotes(raw)
         if not text:
-            saved = await db.get_kv(0, "presence")
-            await self._say(message, f"Trạng thái hiện tại: **{saved or 'mặc định'}**\nĐổi: `!trangthai: nội dung` · Về mặc định: `!trangthai: mặc định`")
+            d = helpers.load_presence(await db.get_kv(0, "presence"))
+            await self._say(message, (
+                f"Trạng thái hiện tại: **{helpers.PRESENCE_TYPES[d['type']][0]}** {d['text']} · chấm: `{d['status']}`\n"
+                "Đổi: `!trangthai: nội dung` · `!suynghi: nội dung` · `!hoatdong online|vang|ban` · Reset: `!trangthai: mặc định`"))
             return
         if helpers.norm_key(text) in ("mac dinh", "reset", "default"):
             await db.delete_kv(0, "presence")
             await self.bot.apply_presence()
             await self._say(message, "✅ Đã về trạng thái mặc định.")
             return
-        await db.set_kv(0, "presence", text[:100])
-        await self.bot.apply_presence()
-        await self._say(message, f"✅ Trạng thái mới: *Đang xem {text[:100]}*")
+        d = await self._save_presence(type=ptype, text=text[:128])
+        await self._say(message, f"✅ Trạng thái mới: *{helpers.PRESENCE_TYPES[d['type']][0]} {d['text']}*")
+
+    async def cmd_thought(self, message, cmd):
+        text = strip_quotes(cmd.body or cmd.args)
+        if not text:
+            await self._say(message, "Cú pháp: `!suynghi: nội dung` (ví dụ `!suynghi: đang nghĩ xem tối nay ăn gì 🍜`)")
+            return
+        d = await self._save_presence(type="custom", text=text[:128])
+        await self._say(message, f"💭 Đã đặt suy nghĩ: *{d['text']}*\n(Discord có thể không hiện custom status của bot ở mọi nơi; nếu không thấy, dùng `!trangthai: ...`.)")
+
+    async def cmd_online(self, message, cmd):
+        word = helpers.norm_key(strip_quotes(cmd.body or cmd.args))
+        if word not in self._STATUS_WORDS:
+            await self._say(message, "Cú pháp: `!hoatdong online` · `!hoatdong vang` · `!hoatdong ban`")
+            return
+        d = await self._save_presence(status=self._STATUS_WORDS[word])
+        label = {"online": "🟢 Online", "idle": "🌙 Vắng mặt", "dnd": "⛔ Đừng làm phiền"}[d["status"]]
+        await self._say(message, f"✅ Đã đặt: {label}")
+
+    async def cmd_bio(self, message, cmd):
+        text = strip_quotes(cmd.body or cmd.args)
+        if not text:
+            try:
+                info = await self.bot.application_info()
+                await self._say(message, f"📝 Giới thiệu hiện tại:\n>>> {info.description or '(trống)'}\n\nĐổi: `!bio: nội dung` (tối đa 400 ký tự)")
+            except discord.HTTPException:
+                await self._say(message, "Cú pháp: `!bio: nội dung` (tối đa 400 ký tự)")
+            return
+        if len(text) > 400:
+            await self._say(message, f"❌ Bio dài {len(text)} ký tự, Discord chỉ cho tối đa 400. Rút gọn giúp mình nhé.")
+            return
+        try:
+            await self.bot.http.request(discord.http.Route("PATCH", "/applications/@me"), json={"description": text})
+        except discord.HTTPException as e:
+            await self._say(message, f"❌ Discord từ chối đổi bio (mã {e.status}). Bạn có thể đổi thủ công ở Developer Portal → General Information → Description.")
+            return
+        await self._say(message, "✅ Đã đổi phần Giới thiệu (About me) của bot. Discord có thể mất vài phút để hiện trên hồ sơ.")
+
+    async def cmd_rename(self, message, cmd):
+        name = strip_quotes(cmd.body or cmd.args)
+        if not (2 <= len(name) <= 32):
+            await self._say(message, "Cú pháp: `!doiten: tên mới` (2-32 ký tự). Discord giới hạn đổi tên bot ~2 lần/giờ.")
+            return
+        try:
+            await self.bot.user.edit(username=name)
+        except discord.HTTPException as e:
+            await self._say(message, f"❌ Không đổi được tên (mã {e.status}). Có thể bạn đã đổi quá nhiều lần, thử lại sau 1 giờ.")
+            return
+        await self._say(message, f"✅ Đã đổi tên bot thành **{name}**.")
+
+    async def cmd_avatar(self, message, cmd):
+        imgs = [a for a in message.attachments if (a.content_type or "").startswith("image/")]
+        if not imgs:
+            await self._say(message, "Gửi kèm **1 ảnh** (PNG/JPG/GIF) cùng dòng `!avatar` nhé.")
+            return
+        if imgs[0].size > 8 * 1024 * 1024:
+            await self._say(message, "❌ Ảnh quá lớn (tối đa 8MB).")
+            return
+        try:
+            await self.bot.user.edit(avatar=await imgs[0].read())
+        except discord.HTTPException as e:
+            await self._say(message, f"❌ Không đổi được ảnh (mã {e.status}). Có thể đã đổi quá nhiều lần, thử lại sau.")
+            return
+        await self._say(message, "✅ Đã đổi ảnh đại diện của bot.")
 
     # ------------------------------------------------------------ xử lý thành viên
     async def cmd_warn(self, message, cmd):

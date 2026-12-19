@@ -252,3 +252,42 @@ async def respond(interaction: discord.Interaction, content=None, **kwargs):
 
 async def deny(interaction: discord.Interaction, text: str = "Bạn không có quyền dùng lệnh này 🙅"):
     return await respond(interaction, text, ephemeral=True)
+
+
+# ---------------------------------------------------------------- Hồ sơ / trạng thái bot
+PRESENCE_TYPES = {  # khóa lưu DB -> (tên hiển thị, ActivityType)
+    "watching": ("Đang xem", discord.ActivityType.watching),
+    "playing": ("Đang chơi", discord.ActivityType.playing),
+    "listening": ("Đang nghe", discord.ActivityType.listening),
+    "competing": ("Đang thi đấu", discord.ActivityType.competing),
+    "custom": ("Suy nghĩ", discord.ActivityType.custom),
+}
+PRESENCE_STATUS = {"online": discord.Status.online, "idle": discord.Status.idle, "dnd": discord.Status.dnd}
+DEFAULT_PRESENCE = {"type": "watching", "text": "chat của bạn | /help để xem lệnh", "status": "online"}
+
+
+def load_presence(raw) -> dict:
+    """Đọc cấu hình trạng thái từ DB (chấp nhận cả dạng chữ cũ của v7.0)."""
+    import json
+    data = dict(DEFAULT_PRESENCE)
+    if raw:
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                if obj.get("type") in PRESENCE_TYPES:
+                    data["type"] = obj["type"]
+                if isinstance(obj.get("text"), str) and obj["text"].strip():
+                    data["text"] = obj["text"].strip()[:128]
+                if obj.get("status") in PRESENCE_STATUS:
+                    data["status"] = obj["status"]
+                return data
+        except (ValueError, TypeError):
+            pass
+        data["text"] = str(raw).strip()[:128] or data["text"]   # giá trị cũ: chỉ có chữ
+    return data
+
+
+def build_activity(data: dict):
+    if data["type"] == "custom":
+        return discord.CustomActivity(name=data["text"][:128])
+    return discord.Activity(type=PRESENCE_TYPES[data["type"]][1], name=data["text"][:128])

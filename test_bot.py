@@ -572,5 +572,26 @@ except Exception as e:  # noqa: BLE001
     traceback.print_exc()
     check("phần Gemini/AI tools", False, repr(e))
 
+
+print("== 12. Hồ sơ bot (trạng thái / suy nghĩ / bio) ==")
+try:
+    import json as _json
+    from cogs.owner import parse_owner_command as _p
+    d = helpers.load_presence(None)
+    check("presence mặc định", d["type"] == "watching" and d["status"] == "online")
+    check("presence dạng chữ cũ v7.0 vẫn đọc được", helpers.load_presence("nghe nhạc")["text"] == "nghe nhạc")
+    d2 = helpers.load_presence(_json.dumps({"type": "custom", "text": "đang nghĩ 🍜", "status": "dnd"}))
+    check("presence JSON", d2["type"] == "custom" and d2["status"] == "dnd" and d2["text"] == "đang nghĩ 🍜")
+    check("presence rác bị bỏ qua", helpers.load_presence(_json.dumps({"type": "x", "status": "y"}))["type"] == "watching")
+    names = {n: (_p(t).name if _p(t) else None) for n, t in {
+        "bio": "!bio: xin chào", "thought": "!suynghi: ăn gì nhỉ", "online": "!hoatdong vang",
+        "rename": "!doiten: Bot Xịn", "avatar": "!avatar", "status": "!trangthai nghe: lofi"}.items()}
+    check("DM parse: bio/suynghi/hoatdong/doiten/avatar/trangthai", all(names[k] == k for k in names), str(names))
+    c = _p("!trangthai nghe: lofi")
+    check("!trangthai <loại>: nội dung tách đúng", c.args == "nghe" and c.body == "lofi")
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần hồ sơ bot", False, repr(e))
+
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)

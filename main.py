@@ -88,10 +88,9 @@ class GeminiBot(commands.Bot):
 
     async def apply_presence(self):
         """Đặt trạng thái hiển thị: chủ bot đổi được bằng DM `!trangthai: ...` (lưu trong DB)."""
-        text = await db.get_kv(0, "presence") or "chat của bạn | /help để xem lệnh"
-        await self.change_presence(
-            activity=discord.Activity(type=discord.ActivityType.watching, name=text[:100])
-        )
+        data = helpers.load_presence(await db.get_kv(0, "presence"))
+        await self.change_presence(activity=helpers.build_activity(data),
+                                   status=helpers.PRESENCE_STATUS[data["status"]])
 
     async def on_ready(self):
         print(f"[READY] Dang nhap thanh cong: {self.user} (id={self.user.id})")

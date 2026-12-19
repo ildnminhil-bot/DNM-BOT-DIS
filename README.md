@@ -1,4 +1,4 @@
-# Bot Discord + Gemini — v7.1.0
+# Bot Discord + Gemini — v7.0.0
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
@@ -31,7 +31,11 @@ Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được tr
 | `!gui <kênh>: nội dung` | bot nói trong kênh |
 | `!nhan <tên/ID>: nội dung` | bot nhắn riêng thành viên |
 | `!ban` `!unban` `!kick` `!mute` `!unmute` `!warn` | xử lý thành viên, vd `!mute 1234 1h spam` |
-| `!trangthai: nội dung` | đổi trạng thái bot (`mặc định` để trả về) |
+| `!trangthai: nội dung` | đổi "Đang xem ..." (`!trangthai nghe\|choi\|thi: ...` đổi loại; `mặc định` để reset) |
+| `!suynghi: nội dung` | đặt dòng suy nghĩ (custom status) |
+| `!hoatdong online\|vang\|ban` | chấm trạng thái: online / vắng mặt / đừng làm phiền |
+| `!bio: nội dung` | đổi phần Giới thiệu (About me) của bot, ≤400 ký tự |
+| `!doiten: tên` · `!avatar` + ảnh | đổi tên / ảnh đại diện bot |
 | `!thongke` · `!dongbo` | thống kê · đồng bộ lệnh `/` |
 | `!saoluu` · `!khoiphuc` (kèm file) | sao lưu / khôi phục dữ liệu |
 | `!kiemtraai` · `!model [tên]` | thử / đổi model Gemini |
