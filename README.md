@@ -1,4 +1,4 @@
-# Bot Discord + Gemini — v7.0.0
+# Bot Discord + Gemini — v8.0.0
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
