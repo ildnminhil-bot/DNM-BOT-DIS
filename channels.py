@@ -355,8 +355,9 @@ class Channels(commands.Cog):
             )
         return channel
 
-    @app_commands.command(name="noitu_reset", description="Reset ván nối từ hiện tại (xóa từ đã dùng, chơi lại từ đầu).")
-    @app_commands.guild_only()
+    noitu_group = app_commands.Group(name="noitu", description="Nối từ: trạng thái, xếp hạng, kiểm tra từ, gợi ý.", guild_only=True)
+
+    @noitu_group.command(name="reset", description="Reset ván nối từ hiện tại (xóa từ đã dùng, chơi lại từ đầu).")
     async def noitu_reset(self, interaction: discord.Interaction):
         if not has_perm(interaction.user, "manage_messages"):
             await interaction.response.send_message("Cần quyền Manage Messages 🙅", ephemeral=True)
@@ -374,8 +375,7 @@ class Channels(commands.Cog):
             f"🔄 Đã reset ván nối từ trong {channel.mention}.{extra} Ai nối từ đầu tiên nào!"
         )
 
-    @app_commands.command(name="noitu_bxh", description="Xem bảng xếp hạng nối từ của server.")
-    @app_commands.guild_only()
+    @noitu_group.command(name="bxh", description="Xem bảng xếp hạng nối từ của server.")
     async def noitu_bxh(self, interaction: discord.Interaction):
         top = await db.get_wordchain_leaderboard(interaction.guild_id, limit=10)
         if not top:
@@ -386,8 +386,7 @@ class Channels(commands.Cog):
         embed = discord.Embed(title="🔤 Bảng xếp hạng Nối từ", description="\n".join(lines), color=discord.Color.teal())
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="noitu_trangthai", description="Xem từ hiện tại và tiếng cần nối trong ván nối từ.")
-    @app_commands.guild_only()
+    @noitu_group.command(name="trangthai", description="Xem từ hiện tại và tiếng cần nối trong ván nối từ.")
     async def noitu_trangthai(self, interaction: discord.Interaction):
         channel = await self._wordchain_channel_or_reply(interaction)
         if channel is None:
@@ -407,10 +406,9 @@ class Channels(commands.Cog):
         embed.set_footer(text=f"Kỷ lục chuỗi: {record} từ")
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="noitu_kiemtra", description="Kiểm tra 1 từ 2 tiếng có nghĩa rõ ràng không.")
+    @noitu_group.command(name="kiemtra", description="Kiểm tra 1 từ 2 tiếng có nghĩa rõ ràng không.")
     @app_commands.describe(tu="Từ 2 tiếng cần kiểm tra, ví dụ: học sinh")
     @app_commands.checks.cooldown(1, 5.0, key=lambda i: i.user.id)
-    @app_commands.guild_only()
     async def noitu_kiemtra(self, interaction: discord.Interaction, tu: str):
         if not wordcheck.is_wellformed(tu):
             await interaction.response.send_message("Từ phải gồm đúng **2 tiếng**, chỉ có chữ cái tiếng Việt.", ephemeral=True)
@@ -427,9 +425,8 @@ class Channels(commands.Cog):
             extra = f"\n💬 *{verdict.meaning}*" if verdict.meaning else ""
             await interaction.followup.send(f"🚫 **{word}** không có nghĩa rõ ràng.{extra}")
 
-    @app_commands.command(name="noitu_goiy", description="Nhờ bot gợi ý từ để nối tiếp.")
+    @noitu_group.command(name="goiy", description="Nhờ bot gợi ý từ để nối tiếp.")
     @app_commands.checks.cooldown(1, 30.0, key=lambda i: i.user.id)
-    @app_commands.guild_only()
     async def noitu_goiy(self, interaction: discord.Interaction):
         channel = await self._wordchain_channel_or_reply(interaction)
         if channel is None:
@@ -448,7 +445,7 @@ class Channels(commands.Cog):
                 text = f"😅 Mình bí rồi, chưa nghĩ ra từ nào bắt đầu bằng **{need}**. Tự thử vận may đi!"
         await interaction.followup.send(text)
 
-    @app_commands.command(name="noitu_tudien", description="Admin: cho phép/cấm 1 từ riêng cho server, xem danh sách ghi đè.")
+    @noitu_group.command(name="tudien", description="Admin: cho phép/cấm 1 từ riêng cho server, xem danh sách ghi đè.")
     @app_commands.describe(hanh_dong="Việc cần làm", tu="Từ 2 tiếng (không cần khi xem danh sách)", y_nghia="Giải nghĩa ngắn (tùy chọn)")
     @app_commands.choices(hanh_dong=[
         app_commands.Choice(name="Cho phép từ", value="them"),
@@ -456,7 +453,6 @@ class Channels(commands.Cog):
         app_commands.Choice(name="Xóa ghi đè (về mặc định)", value="xoa"),
         app_commands.Choice(name="Xem danh sách ghi đè", value="xem"),
     ])
-    @app_commands.guild_only()
     async def noitu_tudien(self, interaction: discord.Interaction, hanh_dong: app_commands.Choice[str],
                            tu: str = None, y_nghia: str = None):
         if not has_perm(interaction.user, "manage_messages"):

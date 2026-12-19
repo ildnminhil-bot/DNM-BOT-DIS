@@ -59,8 +59,15 @@ MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v7.1.0"
+BOT_VERSION = "v8.0.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
+# Server hỗ trợ: bot tự tạo / lấy mã mời vĩnh viễn từ server này (bot phải ở trong server đó và có quyền Create Invite).
+SUPPORT_GUILD_ID = int(os.getenv("SUPPORT_GUILD_ID", "1523267226596151467") or 0)
+SUPPORT_INVITE_URL = os.getenv("SUPPORT_INVITE_URL", "").strip()   # dự phòng nếu bot không tự tạo được mã
+NOTIFY_GUILD_EVENTS = _env_bool("NOTIFY_GUILD_EVENTS", True)        # DM chủ bot khi bot vào / rời server
+# Quyền bot cần khi được mời (link /invite): xem kênh, gửi tin, nhúng link, đính kèm, đọc lịch sử, reaction, emoji ngoài,
+# quản lý tin nhắn / kênh / biệt danh / role, kick, ban, timeout
+INVITE_PERMISSIONS = sum(1 << b for b in (10, 11, 14, 15, 16, 6, 18, 13, 4, 27, 28, 1, 2, 40))
 
 # ---------- Tính cách mặc định của bot ----------
 DEFAULT_PERSONA = (

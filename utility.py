@@ -40,8 +40,8 @@ def _help_pages(show_owner: bool) -> dict:
             "`/role_them` `/role_xoa` `/role_panel` — bảng tự nhận role bằng nút bấm\n\n"
             "**Nối từ** — gõ 1 từ **2 tiếng CÓ NGHĨA** trong kênh nối-từ, tiếng đầu phải trùng tiếng cuối từ trước. "
             "Bot kiểm tra nghĩa rồi chấm điểm.\n"
-            "`/noitu_trangthai` `/noitu_bxh` `/noitu_goiy` `/noitu_kiemtra`\n"
-            "`/noitu_reset` `/noitu_tudien` — dành cho mod\n\n"
+            "`/noitu trangthai` `/noitu bxh` `/noitu goiy` `/noitu kiemtra`\n"
+            "`/noitu reset` `/noitu tudien` — dành cho mod\n\n"
             "*Thông báo của chủ bot được đăng bằng cách nhắn riêng cho bot.*")),
         "welcome": ("👋 Chào mừng & Level", (
             "`/welcome_set` `/goodbye_set` `/welcome_tat` `/welcome_test` — lời chào / tạm biệt\n"
@@ -49,6 +49,16 @@ def _help_pages(show_owner: bool) -> dict:
             "**Level:** chat để nhận XP.\n"
             "`/rank` `/topxp` — xem cấp & bảng xếp hạng\n"
             "`/level_thuong` `/level_thuong_xoa` `/level_cauhinh` `/xp_dat` — dành cho admin")),
+        "public": ("🌐 Bot & Hỗ trợ", (
+            "`/setup` — cài đặt nhanh (tự tạo kênh thông-báo, nối-từ, mod-log)\n"
+            "`/hotro` — mã mời server hỗ trợ · `/invite` — mời bot · `/about` — giới thiệu\n"
+            "`/feedback` — gửi góp ý / báo lỗi cho chủ bot · `/changelog` — có gì mới\n"
+            "`/privacy` — bot lưu gì · `/xoadulieu` — xóa toàn bộ dữ liệu server (admin)")),
+        "extra": ("🎁 Giveaway & Tiện ích", (
+            "`/giveaway tao` `/giveaway ketthuc` `/giveaway chonlai` — giveaway bấm nút (admin)\n"
+            "`/todo` — việc cần làm riêng của bạn\n"
+            "`/servericon` `/emoji` `/banner`\n"
+            "`/truyencuoi` — AI kể chuyện cười · `/tuvi` — tử vi vui")),
         "aitool": ("🧠 AI & Tiện ích", (
             "`/hoi` — hỏi AI một câu · `/dich` — dịch · `/tomtat` — tóm tắt\n"
             "`/vietlai` — viết lại theo phong cách · `/giaithich` — giải thích dễ hiểu\n"
@@ -65,7 +75,7 @@ def _help_pages(show_owner: bool) -> dict:
             "`/rate` — bot chấm điểm mọi thứ · `/ship` — đo độ hợp nhau\n"
             "`/poll` — tạo bình chọn nhanh · `/say` — bot nói thay (mod)")),
         "info": ("ℹ️ Thông tin", (
-            "`/ping` `/uptime` `/stats` `/version` `/support`\n"
+            "`/ping` `/stats` `/about` `/hotro`\n"
             "`/serverinfo` `/userinfo` `/avatar` `/roleinfo` `/channelinfo`")),
     }
     if show_owner:
@@ -177,10 +187,6 @@ class Utility(commands.Cog):
         mood = "Nhanh như chớp luôn ⚡" if ms < 100 else "Tạm ổn, chưa chết 😌" if ms < 300 else "Chậm như rùa 🐢"
         await interaction.response.send_message(f"🏓 Pong! **{ms}ms** - {mood}")
 
-    @app_commands.command(name="uptime", description="Thời gian bot đã chạy liên tục.")
-    async def uptime(self, interaction: discord.Interaction):
-        await interaction.response.send_message(f"⏱️ Bot đã chạy liên tục: **{helpers.fmt_duration(time.time() - self.bot.start_time)}**.")
-
     @app_commands.command(name="stats", description="Thống kê bot.")
     async def stats(self, interaction: discord.Interaction):
         guilds = len(self.bot.guilds)
@@ -199,16 +205,6 @@ class Utility(commands.Cog):
         view = HelpView(interaction.user.id, show_owner)
         await interaction.response.send_message(embed=build_help_embed("ai", show_owner), view=view)
         view.message = await interaction.original_response()
-
-    @app_commands.command(name="version", description="Phiên bản bot.")
-    async def version(self, interaction: discord.Interaction):
-        await interaction.response.send_message(
-            f"**{config.BOT_VERSION}** — nối từ có kiểm tra nghĩa, điều khiển chủ bot qua DM, quản lý nâng cao, level, chào mừng, AFK, sao lưu tự động 🚀"
-        )
-
-    @app_commands.command(name="support", description="Thông tin hỗ trợ.")
-    async def support(self, interaction: discord.Interaction):
-        await interaction.response.send_message(f"🛠️ Cần giúp đỡ? Liên hệ: **{config.SUPPORT_CONTACT}**")
 
     # ---------------- Thông tin server / người / role / kênh ----------------
     @app_commands.command(name="serverinfo", description="Thông tin server hiện tại.")

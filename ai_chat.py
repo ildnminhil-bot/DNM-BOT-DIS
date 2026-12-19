@@ -149,6 +149,9 @@ class AIChat(commands.Cog):
     async def on_message(self, message: discord.Message):
         if message.author.bot:
             return
+        pub = self.bot.get_cog("Public")
+        if pub is not None and pub.is_blacklisted(message.author.id, message.guild.id if message.guild else None):
+            return
 
         is_dm = isinstance(message.channel, discord.DMChannel)
         if is_dm:

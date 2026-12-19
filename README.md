@@ -2,6 +2,19 @@
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
+## v8.0.0 — Bot công khai
+- **Vào server là tự giới thiệu**: embed hướng dẫn bắt đầu nhanh, cảnh báo nếu thiếu quyền, kèm nút *Server hỗ trợ* / *Mời bot*.
+- **`/setup`**: admin gõ 1 lệnh, bot tự tạo kênh `thông-báo`, `nối-từ`, `mod-log` (mod-log chỉ quản trị xem được) và gán sẵn.
+- **Server hỗ trợ**: bot tự tạo & lưu mã mời **vĩnh viễn** từ server `SUPPORT_GUILD_ID` (mặc định `1523267226596151467`) khi khởi động; `/hotro` gửi mã đó. Mã bị xóa thì tự tạo lại. **Bot phải ở trong server hỗ trợ và có quyền Create Invite.** Chủ bot xem / tạo lại bằng DM `!mahotro` / `!mahotro moi`.
+- Lệnh mới: `/invite` `/about` `/feedback` (gửi thẳng cho chủ bot) `/privacy` `/changelog` `/xoadulieu` (admin xóa sạch dữ liệu server), `/giveaway tao|ketthuc|chonlai` (nút bấm, bền qua restart), `/todo`, `/servericon` `/emoji` `/banner`, `/truyencuoi` `/tuvi`.
+- **Quản trị bot công khai (DM chủ bot):** `!cam nguoi|server <ID> lý do` chặn người / server (bot tự rời server bị chặn), `!bocam`, `!roi <ID>`, `!server` (xem mọi server), `!lenhdung` (lệnh dùng nhiều), thông báo khi bot vào / rời server.
+- Nối từ chuyển thành nhóm lệnh: `/noitu trangthai|bxh|kiemtra|goiy|reset|tudien` (để không vượt giới hạn 100 lệnh của Discord). `/support`, `/version`, `/uptime`, `/membercount` đã gộp vào `/hotro`, `/about`, `/stats`, `/serverinfo`.
+- Trạng thái mặc định: `/help | N server`, tự cập nhật.
+- Biến mới: `SUPPORT_GUILD_ID`, `SUPPORT_INVITE_URL` (dự phòng), `NOTIFY_GUILD_EVENTS`.
+- **Khi công khai:** Discord yêu cầu xác minh bot khi vào 75+ server và duyệt Privileged Intents (Message Content, Server Members) — chuẩn bị trang `/privacy`. Quá ~2.500 server cần chuyển sang chế độ shard. Render free + SQLite chỉ phù hợp quy mô nhỏ; nhiều server nên dùng ổ đĩa bền hoặc DB ngoài.
+
+## v7.2.0 — Hồ sơ bot (DM)
+
 ## v7.1.0 — sửa lỗi Gemini
 - **Nguyên nhân lỗi:** Google đã tắt `gemini-3.5-flash` và `gemini-2.5-flash/flash-lite` (bản cũ dùng đúng các model này nên báo lỗi liên tục). Mặc định mới: `gemini-3.8-flash`, dự phòng `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`.
 - **Nếu Render có biến `GEMINI_MODEL` cũ, sửa thành `gemini-3.8-flash` (hoặc xóa biến) — biến môi trường ghi đè mặc định trong code.**

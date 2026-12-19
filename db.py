@@ -706,3 +706,22 @@ def db_size_bytes() -> int:
         return os.path.getsize(config.DB_PATH)
     except OSError:
         return 0
+
+
+async def delete_guild_data(guild_id: int, channel_ids=()) -> dict:
+    """Xóa toàn bộ dữ liệu của một server (mọi bảng có cột guild_id + kênh tự chat). Trả về {bảng: số dòng đã xóa}."""
+    removed = {}
+    async with aiosqlite.connect(config.DB_PATH) as conn:
+        cur = await conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        tables = [r[0] for r in await cur.fetchall()]
+        for t in tables:
+            cur = await conn.execute(f'PRAGMA table_info("{t}")')
+            cols = [r[1] for r in await cur.fetchall()]
+            if "guild_id" in cols and guild_id != 0:
+                c = await conn.execute(f'DELETE FROM "{t}" WHERE guild_id=?', (guild_id,))
+                removed[t] = c.rowcount
+            elif t == "active_channels" and "channel_id" in cols:
+                for cid in channel_ids:
+                    await conn.execute("DELETE FROM active_channels WHERE channel_id=?", (cid,))
+        await conn.commit()
+    return {k: v for k, v in removed.items() if v}

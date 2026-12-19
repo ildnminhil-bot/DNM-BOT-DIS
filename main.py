@@ -1,5 +1,5 @@
 """
-Bot Discord + Gemini - v7.1.0
+Bot Discord + Gemini - v8.0.0
 Chạy trên Render (Web Service): python main.py
 
 Điểm quan trọng để chạy ổn trên Render:
@@ -40,6 +40,8 @@ EXTENSIONS = (
     "cogs.welcome",
     "cogs.levels",
     "cogs.ai_tools",
+    "cogs.public",
+    "cogs.extras",
 )
 
 
@@ -89,6 +91,7 @@ class GeminiBot(commands.Bot):
     async def apply_presence(self):
         """Đặt trạng thái hiển thị: chủ bot đổi được bằng DM `!trangthai: ...` (lưu trong DB)."""
         data = helpers.load_presence(await db.get_kv(0, "presence"))
+        data["text"] = data["text"].replace("{servers}", str(len(self.guilds)))
         await self.change_presence(activity=helpers.build_activity(data),
                                    status=helpers.PRESENCE_STATUS[data["status"]])
 
@@ -100,7 +103,9 @@ class GeminiBot(commands.Bot):
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         """Báo lỗi lệnh slash thân thiện thay vì để người dùng thấy 'ứng dụng không phản hồi'."""
         original = getattr(error, "original", error)
-        if isinstance(error, app_commands.CommandOnCooldown):
+        if isinstance(error, app_commands.CheckFailure) and str(error) == "blacklisted":
+            msg = "🚫 Bạn (hoặc server này) đã bị chặn sử dụng bot. Nếu nghĩ đây là nhầm lẫn, dùng `/hotro` để khiếu nại."
+        elif isinstance(error, app_commands.CommandOnCooldown):
             msg = f"⏳ Từ từ thôi, thử lại sau **{error.retry_after:.0f}s** nhé."
         elif isinstance(error, app_commands.NoPrivateMessage):
             msg = "Lệnh này chỉ dùng được trong server thôi nhé."
@@ -117,26 +122,6 @@ class GeminiBot(commands.Bot):
                 await interaction.response.send_message(msg, ephemeral=True)
         except discord.HTTPException:
             pass
-
-    async def on_guild_join(self, guild: discord.Guild):
-        for channel in guild.text_channels:
-            if channel.permissions_for(guild.me).send_messages:
-                embed = discord.Embed(
-                    title="Chào server! 👋",
-                    description=(
-                        "Mình là bot AI dùng Gemini, vừa tham gia server này.\n"
-                        "Nhắc mình bằng **@tên_bot** rồi chat, hoặc dùng `/chaton` "
-                        "để mình tự nhập hội thoại trong kênh này.\n"
-                        "Dùng `/setkenh` để gán kênh thông-báo / nhận-role / nối-từ / mod-log, "
-                        "rồi gõ `/help` để xem tất cả lệnh."
-                    ),
-                    color=discord.Color.blurple(),
-                )
-                try:
-                    await channel.send(embed=embed)
-                except discord.Forbidden:
-                    pass
-                break
 
 
 def create_bot(privileged: bool = True) -> GeminiBot:

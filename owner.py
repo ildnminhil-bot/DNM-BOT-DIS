@@ -56,6 +56,11 @@ _ALIASES = [
     ("announce", ("thong bao", "thongbao", "announce")),
     ("say", ("gui", "say", "noi")),
     ("dm", ("nhan rieng", "nhan", "dm")),
+    ("unblacklist", ("bo cam", "bocam", "bo chan", "bochan", "unblacklist")),
+    ("blacklist", ("cam", "chan", "blacklist")),
+    ("leave", ("roi server", "roiserver", "roi", "leave")),
+    ("supportinvite", ("ma hotro", "mahotro", "moi hotro", "moihotro")),
+    ("usage", ("lenh dung", "lenhdung", "usage")),
     ("status", ("trang thai", "trangthai", "status")),
     ("thought", ("suy nghi", "suynghi", "thought")),
     ("online", ("hoat dong", "hoatdong", "online")),
@@ -190,6 +195,9 @@ HELP_TEXT = (
     "📝 `!bio: nội dung` — đổi phần Giới thiệu (About me) của bot, tối đa 400 ký tự\n"
     "🏷️ `!doiten: tên mới` · 🖼️ `!avatar` kèm 1 ảnh — đổi tên / ảnh đại diện\n"
     "📊 `!thongke` · 🔄 `!dongbo` (đồng bộ lệnh /)\n"
+    "🌐 `!server` xem tất cả server · `!roi <ID>` rời server · `!lenhdung` lệnh dùng nhiều\n"
+    "🚫 `!cam nguoi|server <ID> lý do` · `!bocam nguoi|server <ID>` · `!cam` xem danh sách chặn\n"
+    "🛠️ `!mahotro` xem mã mời server hỗ trợ (`!mahotro moi` để tạo lại)\n"
     "🤖 `!kiemtraai` — thử các model Gemini, xem cái nào còn sống\n"
     "🤖 `!model` xem · `!model <tên>` đổi nóng · `!model mặc định` về như cũ\n"
     "💾 `!saoluu` — gửi file sao lưu dữ liệu · `!khoiphuc` + đính kèm file → khôi phục\n"
@@ -388,6 +396,76 @@ class OwnerDM(commands.Cog):
         ai_client.set_override(name)
         await self._say(message, f"✅ Đã đổi sang **{name}** (thử gọi thành công). Lưu trong DB nên restart vẫn giữ.")
 
+    # ------------------------------------------------------------ bot công khai: chặn, rời server, mã hỗ trợ
+    @staticmethod
+    def _kind_and_id(tokens):
+        if len(tokens) < 2:
+            return None, None, ""
+        kind = {"nguoi": "user", "user": "user", "u": "user", "server": "guild", "sv": "guild", "guild": "guild", "s": "guild"}.get(helpers.norm_key(tokens[0]))
+        target = helpers.parse_user_id(tokens[1]) if kind else None
+        return kind, target, " ".join(tokens[2:])
+
+    async def cmd_blacklist(self, message, cmd):
+        pub = self.bot.get_cog("Public")
+        tokens = (cmd.args + " " + cmd.body).split()
+        if pub is None:
+            await self._say(message, "Chưa nạp được module Public.")
+            return
+        if not tokens or helpers.norm_key(tokens[0]) in ("ds", "list", "danh sach"):
+            bl = pub.block_list()
+            lines = [f"👤 `{i}` — {r}" for i, r in bl["users"].items()] + [f"🏠 `{i}` — {r}" for i, r in bl["guilds"].items()]
+            await self._say(message, "🚫 **Danh sách chặn:**\n" + ("\n".join(lines) if lines else "(trống)")
+                            + "\n\nChặn: `!cam nguoi <ID> lý do` · `!cam server <ID> lý do` · Gỡ: `!bocam nguoi|server <ID>`")
+            return
+        kind, target, reason = self._kind_and_id(tokens)
+        if not target:
+            await self._say(message, "Cú pháp: `!cam nguoi <ID> lý do` hoặc `!cam server <ID> lý do`")
+            return
+        if kind == "user" and helpers.is_owner(target):
+            await self._say(message, "Không thể chặn chủ bot 😅")
+            return
+        await pub.block(kind, target, reason)
+        extra = " Mình đã rời server đó." if kind == "guild" else ""
+        await self._say(message, f"🚫 Đã chặn {'người dùng' if kind == 'user' else 'server'} `{target}`.{extra}")
+
+    async def cmd_unblacklist(self, message, cmd):
+        pub = self.bot.get_cog("Public")
+        kind, target, _ = self._kind_and_id((cmd.args + " " + cmd.body).split())
+        if pub is None or not target:
+            await self._say(message, "Cú pháp: `!bocam nguoi <ID>` hoặc `!bocam server <ID>`")
+            return
+        ok = await pub.unblock(kind, target)
+        await self._say(message, f"✅ Đã gỡ chặn `{target}`." if ok else f"`{target}` không có trong danh sách chặn.")
+
+    async def cmd_leave(self, message, cmd):
+        pub = self.bot.get_cog("Public")
+        raw = (cmd.args + " " + cmd.body).strip()
+        if pub is None or not raw.isdigit():
+            await self._say(message, "Cú pháp: `!roi <ID server>` (xem ID bằng `!server`). Dữ liệu server vẫn giữ lại.")
+            return
+        name = await pub.leave_guild(int(raw))
+        await self._say(message, f"👋 Đã rời server **{name}**." if name else "Mình không ở server có ID đó.")
+
+    async def cmd_supportinvite(self, message, cmd):
+        pub = self.bot.get_cog("Public")
+        if pub is None:
+            return
+        force = helpers.norm_key(cmd.args + " " + cmd.body) in ("moi", "tao lai", "new")
+        url = await pub.get_support_invite(force=force)
+        if url:
+            await self._say(message, f"🛠️ Mã mời server hỗ trợ{' (vừa tạo lại)' if force else ''}:\n{url}")
+        else:
+            await self._say(message, (f"❌ Chưa lấy được mã mời. Mình cần ở trong server hỗ trợ (ID `{config.SUPPORT_GUILD_ID}`) và có quyền **Create Invite**. "
+                                      "Hãy mời mình vào đó rồi gõ `!mahotro moi`. Tạm thời có thể đặt biến `SUPPORT_INVITE_URL`."))
+
+    async def cmd_usage(self, message, cmd):
+        pub = self.bot.get_cog("Public")
+        top = await pub.usage_top(15) if pub else []
+        if not top:
+            await self._say(message, "Chưa có thống kê lệnh nào.")
+            return
+        await self._say(message, "📈 **Lệnh dùng nhiều nhất:**\n" + "\n".join(f"`{i}.` /{n} — {c:,}" for i, (n, c) in enumerate(top, 1)))
+
     async def cmd_sync(self, message, cmd):
         synced = await self.bot.tree.sync()
         await self._say(message, f"🔄 Đã đồng bộ **{len(synced)}** lệnh slash.")
@@ -402,8 +480,9 @@ class OwnerDM(commands.Cog):
         current = int(saved) if saved and saved.isdigit() else (guilds[0].id if len(guilds) == 1 else None)
         query = cmd.args.strip() or cmd.body.strip()
         if not query:
-            await self._say(message, "🌐 **Các server mình đang ở:**\n" + self._guild_list(guilds, current)
-                            + "\nChọn bằng `!server <số>` hoặc `!server <tên>`.")
+            more = f"\n…và **{len(guilds) - 25}** server nữa." if len(guilds) > 25 else ""
+            await self._say(message, f"🌐 **Mình đang ở {len(guilds)} server:**\n" + self._guild_list(guilds[:25], current) + more
+                            + "\nChọn bằng `!server <số>`, `!server <tên>` hoặc `!server <ID>`.")
             return
         chosen = None
         if query.isdigit() and 1 <= int(query) <= len(guilds):

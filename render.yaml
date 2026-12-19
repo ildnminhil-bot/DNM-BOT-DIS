@@ -49,3 +49,9 @@ services:
       # hoac "tudien" (khat khe: chi nhan tu co trong tu dien).
       - key: WORDCHAIN_MODE
         value: thongthuong
+      # Server ho tro: bot (phai o trong server do) tu tao ma moi vinh vien cho /hotro.
+      - key: SUPPORT_GUILD_ID
+        value: "1523267226596151467"
+      # DM chu bot khi bot vao / roi server.
+      - key: NOTIFY_GUILD_EVENTS
+        value: "true"

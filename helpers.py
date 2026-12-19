@@ -263,7 +263,7 @@ PRESENCE_TYPES = {  # khóa lưu DB -> (tên hiển thị, ActivityType)
     "custom": ("Suy nghĩ", discord.ActivityType.custom),
 }
 PRESENCE_STATUS = {"online": discord.Status.online, "idle": discord.Status.idle, "dnd": discord.Status.dnd}
-DEFAULT_PRESENCE = {"type": "watching", "text": "chat của bạn | /help để xem lệnh", "status": "online"}
+DEFAULT_PRESENCE = {"type": "watching", "text": "/help | {servers} server", "status": "online"}
 
 
 def load_presence(raw) -> dict:

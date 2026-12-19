@@ -2,7 +2,7 @@
 Script tự kiểm tra lỗi - CHẠY SAU MỖI LẦN SỬA CODE:
     python test_bot.py
 
-Kiểm tra: cú pháp, import, nạp 11 cogs, đăng ký lệnh slash, bộ lọc từ cấm,
+Kiểm tra: cú pháp, import, nạp 13 cogs, đăng ký lệnh slash, bộ lọc từ cấm,
 parse thời gian, phân tích lệnh DM của chủ bot, kiểm tra nghĩa nối từ (giả lập AI),
 luồng chơi nối từ đầy đủ, hàm đọc/ghi SQLite (db.py) và sao lưu/khôi phục.
 Không cần token thật, không gọi mạng; dùng 1 file SQLite tạm riêng (xóa sau khi test xong).
@@ -89,9 +89,10 @@ try:
     cmds = {c.name for c in main.bot.tree.get_commands()}
     need = {
         "chaton", "chatoff", "warn", "unwarn", "ban", "remind", "8ball", "poll", "help", "ping", "setkenh",
+        "hotro", "invite", "about", "setup", "xoadulieu", "feedback", "privacy", "changelog",
+        "giveaway", "noitu", "todo", "servericon", "emoji", "banner", "truyencuoi", "tuvi",
         "hoi", "dich", "tomtat", "vietlai", "giaithich", "aistatus", "calc", "timestamp", "random",
-        "role_them", "role_xoa", "role_panel", "noitu_reset", "noitu_bxh", "noitu_trangthai", "noitu_kiemtra",
-        "noitu_goiy", "noitu_tudien", "lock", "unlock", "nick", "giaorole", "thurole", "banlist", "automod",
+        "role_them", "role_xoa", "role_panel", "lock", "unlock", "nick", "giaorole", "thurole", "banlist", "automod",
         "tucam", "serverconfig", "welcome_set", "autorole", "rank", "topxp", "afk", "rps", "ship",
     }
     check("đủ lệnh slash", need.issubset(cmds), f"thiếu: {need - cmds}")
@@ -592,6 +593,98 @@ try:
 except Exception as e:  # noqa: BLE001
     import traceback; traceback.print_exc()
     check("phần hồ sơ bot", False, repr(e))
+
+
+print("== 13. Bot công khai (v8) ==")
+try:
+    import asyncio as _aio
+    import discord
+    from types import SimpleNamespace as _NS
+    import json as _j
+    from cogs import public as _pub, extras as _ex
+    check("server hỗ trợ mặc định đúng ID", config.SUPPORT_GUILD_ID == 1523267226596151467)
+    check("link mời bot có quyền + scope", "applications.commands" in _pub.invite_url(1) and f"permissions={config.INVITE_PERMISSIONS}" in _pub.invite_url(1))
+    check("quyền mời gồm kick/ban/manage_roles, không có Administrator", all(config.INVITE_PERMISSIONS & (1 << b) for b in (1, 2, 28)) and not config.INVITE_PERMISSIONS & 8)
+    w = _ex.pick_winners([1, 2, 2, 3, 4], 3, exclude=[4])
+    check("giveaway: không trùng, loại người đã thắng", len(w) == 3 and len(set(w)) == 3 and 4 not in w)
+    check("giveaway: ít người hơn số giải", sorted(_ex.pick_winners([7], 5)) == [7] and _ex.pick_winners([], 2) == [])
+
+    class FakeInvite:  # mô phỏng server hỗ trợ
+        def __init__(self, code): self.code, self.url = code, f"https://discord.gg/{code}"
+    class FakeCh:
+        id = 5
+        def __init__(self, ok=True): self.ok, self.created = ok, 0
+        def permissions_for(self, me): return _NS(create_instant_invite=self.ok)
+        async def create_invite(self, **kw):
+            self.created += 1; assert kw["max_age"] == 0 and kw["max_uses"] == 0
+            return FakeInvite(f"abc{self.created}")
+    async def _public_checks():
+        await db.init_db()
+        ch = FakeCh()
+        guild = _NS(id=config.SUPPORT_GUILD_ID, me=_NS(), system_channel=ch, rules_channel=None, text_channels=[ch])
+        gone = {"v": False}
+        class FakeBot:
+            user = _NS(id=99)
+            def get_guild(self, i): return guild if i == config.SUPPORT_GUILD_ID else None
+            async def fetch_invite(self, code):
+                if gone["v"]: raise discord.NotFound("x")
+                return FakeInvite(code)
+        pub = _pub.Public(FakeBot())
+        u1 = await pub.get_support_invite()
+        check("/hotro: bot tự tạo mã mời vĩnh viễn từ server hỗ trợ", u1 == "https://discord.gg/abc1" and ch.created == 1)
+        u2 = await pub.get_support_invite()
+        check("mã được lưu & dùng lại, không tạo thêm", u2 == u1 and ch.created == 1 and await db.get_kv(0, "support_invite") == "abc1")
+        pub._invite_checked = 0; gone["v"] = True
+        u3 = await pub.get_support_invite()
+        check("mã bị xóa (404) -> tự tạo mã mới", u3 == "https://discord.gg/abc2")
+        gone["v"] = False
+        u4 = await pub.get_support_invite(force=True)
+        check("!mahotro moi -> ép tạo lại", u4 == "https://discord.gg/abc3")
+        guild.me = _NS(); ch.ok = False; await db.delete_kv(0, "support_invite")
+        check("không có quyền Create Invite -> None (không crash)", await pub.get_support_invite() in (None, config.SUPPORT_INVITE_URL or None))
+
+        # danh sách chặn
+        left = []
+        class G2:
+            id = 777
+            async def leave(self): left.append(1)
+        FakeBot.get_guild = lambda self, i: G2() if i == 777 else None
+        await pub.block("user", 123, "spam"); await pub.block("guild", 777, "lạm dụng")
+        check("chặn người dùng + server (và tự rời server bị chặn)", pub.is_blacklisted(user_id=123) and pub.is_blacklisted(guild_id=777) and left == [1])
+        pub2 = _pub.Public(FakeBot()); await pub2._load_block()
+        check("danh sách chặn lưu bền qua restart", pub2.is_blacklisted(user_id=123) and pub2.is_blacklisted(guild_id=777))
+        inter = _NS(user=_NS(id=123), guild_id=5)
+        try:
+            await pub._tree_check(inter); blocked = False
+        except discord.app_commands.CheckFailure as e:
+            blocked = str(e) == "blacklisted"
+        check("lệnh slash của người bị chặn bị từ chối", blocked)
+        config.OWNER_IDS.add(123)
+        check("chủ bot không bao giờ bị chặn", await pub._tree_check(inter) is True)
+        config.OWNER_IDS.discard(123)
+        check("gỡ chặn", await pub.unblock("user", 123) and not pub.is_blacklisted(user_id=123))
+
+        # đếm lệnh
+        await pub.on_app_command_completion(None, _NS(qualified_name="ping")); await pub.on_app_command_completion(None, _NS(qualified_name="ping"))
+        check("đếm lượt dùng lệnh", (await pub.usage_top(3))[0] == ("ping", 2))
+
+        # xóa dữ liệu server
+        await db.set_kv(4242, "automod", "{}"); await db.set_channel(4242, "announce", 9); await db.add_warn(4242, 1, "x"); await db.set_kv(4243, "automod", "{}")
+        removed = await db.delete_guild_data(4242, [9])
+        check("/xoadulieu xóa sạch dữ liệu 1 server, không đụng server khác",
+              await db.get_kv(4242, "automod") is None and await db.get_channel_id(4242, "announce") is None
+              and not await db.get_warns(4242, 1) and await db.get_kv(4243, "automod") == "{}" and sum(removed.values()) >= 3)
+        check("xóa dữ liệu không đụng dữ liệu toàn cục (guild 0)", await db.get_kv(0, "cmd_usage") is not None)
+    _aio.run(_public_checks())
+
+    from cogs.owner import parse_owner_command as _po
+    got = {t: (_po(t).name if _po(t) else None) for t in ("!cam nguoi 123456789012345678 spam", "!bocam server 123456789012345678", "!roi 123456789012345678",
+                                                         "!mahotro moi", "!lenhdung", "!cam", "!bo cam nguoi 1")}
+    check("DM parse: cam / bocam / roi / mahotro / lenhdung",
+          list(got.values()) == ["blacklist", "unblacklist", "leave", "supportinvite", "usage", "blacklist", "unblacklist"], str(got))
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần bot công khai", False, repr(e))
 
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)
