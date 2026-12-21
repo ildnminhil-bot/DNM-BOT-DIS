@@ -3,6 +3,7 @@ Cog AI Chat: nho lich su hoi thoai (luu trong SQLite, khong mat khi restart),
 doc anh/file, persona vui ve hoi che dieu.
 Bot tra loi khi: duoc @mention, nhan tin rieng (DM), hoac kenh da bat /chaton.
 """
+import asyncio
 import base64
 import time
 
@@ -14,6 +15,11 @@ import ai_client
 import config
 import db
 import helpers
+
+
+def image_parts_too_big(parts) -> bool:
+    """Có ảnh đính kèm thì dùng cách gọi thường (ổn định hơn với dữ liệu ảnh lớn)."""
+    return bool(parts)
 
 
 class AIChat(commands.Cog):
@@ -38,6 +44,52 @@ class AIChat(commands.Cog):
         uid = self.bot.user.id if self.bot.user else 0
         return text.replace(f"<@{uid}>", "").replace(f"<@!{uid}>", "").strip()
 
+    async def stream_reply(self, message: discord.Message, messages: list):
+        """Trả lời kiểu "chữ chạy dần": gửi ngay mẩu đầu tiên rồi sửa tin nhắn theo từng đợt (~1 giây/lần, tránh rate limit).
+        Trả về toàn văn đã gửi; trả về None nếu chưa hiển thị được gì (caller dùng cách thường)."""
+        sent, text, last_edit = None, "", 0.0
+        error = None
+        try:
+            async for piece in ai_client.astream(messages, temperature=0.8):
+                text += piece
+                visible = text[:1900] + (" ▌" if len(text) <= 1900 else "")
+                now = time.monotonic()
+                try:
+                    if sent is None:
+                        sent = await message.reply(visible)
+                        last_edit = now
+                    elif now - last_edit >= 1.0 and len(text) <= 1900:
+                        await sent.edit(content=visible)
+                        last_edit = now
+                except discord.NotFound:
+                    sent = None
+                except discord.HTTPException:
+                    pass
+        except Exception as e:  # noqa: BLE001
+            error = e
+        if not text.strip():
+            if sent is not None:
+                try:
+                    await sent.delete()
+                except discord.HTTPException:
+                    pass
+            if error is not None and isinstance(error, ai_client.AIError) and error.kind in ("auth", "bad"):
+                raise error
+            return None
+        chunks = helpers.chunk_text(text, config.MAX_DISCORD_MSG)
+        try:
+            if sent is not None:
+                await sent.edit(content=chunks[0])
+            else:
+                await message.reply(chunks[0])
+        except discord.HTTPException:
+            await message.channel.send(chunks[0])
+        for extra in chunks[1:]:
+            await message.channel.send(extra)
+        if error is not None:
+            print(f"[GEMINI STREAM] ngắt giữa chừng: {type(error).__name__}")
+        return text
+
     def context_block(self, message: discord.Message) -> str:
         if not message.guild:
             return ""
@@ -45,10 +97,12 @@ class AIChat(commands.Cog):
             f"\nBan dang o trong server '{message.guild.name}' "
             f"({message.guild.member_count} thanh vien)."
         )
-        members = [m for m in message.guild.members if not m.bot][: config.MAX_MEMBERS_LISTED]
+        text = (message.content or "").lower()
+        members = [m for m in message.guild.members
+                   if not m.bot and len(m.display_name) >= 2 and m.display_name.lower() in text][: config.MAX_MEMBERS_LISTED]
         if members:
             listed = "\n".join(f"- {m.display_name}: <@{m.id}>" for m in members)
-            block += f"\nDanh sach thanh vien (dung <@ID> de nhan ai do):\n{listed}"
+            block += f"\nThanh vien duoc nhac ten trong tin (dung <@ID> de nhan ho):\n{listed}"
         others = [m for m in message.mentions if m.id != self.bot.user.id]
         if others:
             tagged = ", ".join(f"{m.display_name} (<@{m.id}>)" for m in others)
@@ -159,6 +213,10 @@ class AIChat(commands.Cog):
             owner_cog = self.bot.get_cog("OwnerDM")
             if owner_cog is not None and owner_cog.is_owner_command(message):
                 return
+            # Người dùng đang trả lời tin /dm của mod (trong 60 giây) -> chuyển cho mod thay vì để AI trả lời
+            mod_cog = self.bot.get_cog("Moderation")
+            if mod_cog is not None and await mod_cog.handle_dm_reply(message):
+                return
         is_mentioned = self.bot.user in message.mentions
         in_active = message.channel.id in self.active_channels
         if not (is_dm or is_mentioned or in_active):
@@ -178,10 +236,7 @@ class AIChat(commands.Cog):
         if len(self._last_ask) > 2000:
             self._last_ask = {k: v for k, v in self._last_ask.items() if now - v < 60}
 
-        try:
-            await message.add_reaction("⏳")
-        except (discord.Forbidden, discord.HTTPException):
-            pass
+        react_task = asyncio.create_task(helpers.safe_react(message, "⏳"))
 
         # Doc dinh kem: anh + file text
         image_parts = []
@@ -217,7 +272,10 @@ class AIChat(commands.Cog):
         if image_parts:
             history_text += f"\n[Gui {len(image_parts)} anh - khong luu vao bo nho]"
 
-        prefs = await db.get_user_settings_or_default(message.author.id)
+        prefs, history = await asyncio.gather(
+            db.get_user_settings_or_default(message.author.id),
+            db.get_chat_history(message.channel.id, message.author.id, limit=config.HISTORY_LENGTH),
+        )
         system_prompt = (
             f"{prefs['persona']}\n"
             f"- LUON tra loi bang ngon ngu nay (tru khi nguoi dung yeu cau khac): **{prefs['language']}**.\n"
@@ -227,24 +285,27 @@ class AIChat(commands.Cog):
             + self.context_block(message)
         )
 
-        history = await db.get_chat_history(message.channel.id, message.author.id, limit=config.HISTORY_LENGTH)
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
         messages.append({"role": "user", "content": api_content})
 
         async with message.channel.typing():
             try:
-                resp = await ai_client.acomplete(messages, temperature=0.8)
-                reply = ai_client.reply_text(resp) or "..."
+                reply = await self.stream_reply(message, messages) if config.CHAT_STREAM and not image_parts_too_big(image_parts) else None
+                if reply is None:   # không stream được -> gọi bình thường
+                    resp = await ai_client.acomplete(messages, temperature=0.8, max_tokens=config.CHAT_MAX_TOKENS)
+                    reply = ai_client.reply_text(resp) or "..."
+                    await self.split_and_send(message.channel, reply, reference=message)
                 await db.add_chat_message(message.channel.id, message.author.id, "user", history_text, config.HISTORY_LENGTH)
                 await db.add_chat_message(message.channel.id, message.author.id, "assistant", reply, config.HISTORY_LENGTH)
-                await self.split_and_send(message.channel, reply, reference=message)
+                await react_task
                 try:
                     await message.remove_reaction("⏳", self.bot.user)
                     await message.add_reaction("✅")
                 except (discord.Forbidden, discord.HTTPException):
                     pass
             except Exception as e:
+                await react_task
                 print(f"[GEMINI LOI] {type(e).__name__}: {str(e)[:300]}")
                 await helpers.safe_reply(message, ai_client.friendly_error(e))
                 try:

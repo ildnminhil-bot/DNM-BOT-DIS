@@ -90,7 +90,7 @@ try:
     need = {
         "chaton", "chatoff", "warn", "unwarn", "ban", "remind", "8ball", "poll", "help", "ping", "setkenh",
         "hotro", "invite", "about", "setup", "xoadulieu", "feedback", "privacy", "changelog",
-        "giveaway", "noitu", "todo", "servericon", "emoji", "banner", "truyencuoi", "tuvi",
+        "welcome_style", "giveaway", "noitu", "todo", "servericon", "emoji", "banner", "truyencuoi", "tuvi",
         "hoi", "dich", "tomtat", "vietlai", "giaithich", "aistatus", "calc", "timestamp", "random",
         "role_them", "role_xoa", "role_panel", "lock", "unlock", "nick", "giaorole", "thurole", "banlist", "automod",
         "tucam", "serverconfig", "welcome_set", "autorole", "rank", "topxp", "afk", "rps", "ship",
@@ -334,7 +334,8 @@ try:
     check("total_xp_for_level khớp level_from_xp", all(level_from_xp(total_xp_for_level(n))[0] == n for n in range(0, 40)))
     check("progress_bar", progress_bar(6, 12, 12) == "▰" * 6 + "▱" * 6)
     from cogs.welcome import render
-    member = SimpleNamespace(mention="<@1>", display_name="Nam")
+    import datetime as _dt0
+    member = SimpleNamespace(mention="<@1>", display_name="Nam", id=1, created_at=_dt0.datetime(2020, 1, 1))
     guild = SimpleNamespace(name="Nhà", member_count=42)
     check("welcome render biến", render("Chào {user} ({name}) vào {server} #{count} {__class__}", member, guild) == "Chào <@1> (Nam) vào Nhà #42 {__class__}")
 except Exception as e:  # noqa: BLE001
@@ -685,6 +686,173 @@ try:
 except Exception as e:  # noqa: BLE001
     import traceback; traceback.print_exc()
     check("phần bot công khai", False, repr(e))
+
+
+print("== 14. Lời chào tùy chỉnh (GIF) ==")
+try:
+    from types import SimpleNamespace as _N
+    import datetime as _d
+    from cogs import welcome as _w
+    check("link GIF giphy hợp lệ", _w.check_image_url("https://media.giphy.com/media/abc/giphy.gif") is not None)
+    check("link .png hợp lệ", _w.check_image_url("https://example.com/a/b.PNG?x=1") is not None)
+    check("http / không phải ảnh / có khoảng trắng bị từ chối", all(_w.check_image_url(u) is None for u in
+          ("http://a.com/x.gif", "https://example.com/page", "https://a.com/x .gif", "javascript:alert(1)", "https://" + "a" * 600 + ".gif")))
+    class _M(_N):
+        def __str__(self): return "an#0"
+    mem = _M(mention="<@5>", display_name="An", id=5, created_at=_d.datetime(2020, 1, 2), display_avatar=_N(url="https://a/av.png"))
+    guild = _N(name="Nhà", member_count=42)
+    cfg = {"message": "Chào {user} {tag} {created} {count}", "title": "Hello {name}", "image": "https://media.giphy.com/x.gif", "color": 0xFF66AA, "ping": True, "footer": "bye {server}"}
+    content, embed = _w.build_message(cfg, mem, guild, "welcome")
+    check("build: ping người mới ngoài khung", content == "<@5>")
+    check("build: biến {tag} {created} {count} được thay", "an#0" in embed.description and "02/01/2020" in embed.description and "42" in embed.description)
+    check("build: có tiêu đề, GIF, footer", embed.title == "Hello An" and "giphy" in str(embed.image) and embed.footer == "bye Nhà")
+    c2, e2 = _w.build_message({"message": "hi {name}", "style": "text", "ping": True}, mem, guild, "welcome")
+    check("build: kiểu chữ thường không có embed", e2 is None and c2 == "<@5> hi An")
+    c3, e3 = _w.build_message({"message": "bye", "ping": True}, mem, guild, "goodbye")
+    check("tạm biệt không ping", c3 is None and e3 is not None)
+    check("biến lạ trong mẫu không bị thực thi", _w.render("{user.__class__} {name}", mem, guild).endswith("An") and "{user.__class__}" in _w.render("{user.__class__}", mem, guild))
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần lời chào tùy chỉnh", False, repr(e))
+
+
+print("== 15. AI nhanh (stream, reasoning) + chuyển tiếp /dm ==")
+try:
+    import asyncio as _a15
+    import discord
+    from types import SimpleNamespace as NS15
+    from cogs import moderation as _mod15
+
+    def ch(text):
+        return NS15(choices=[NS15(delta=NS15(content=text))])
+
+    async def collect():
+        out = []
+        async for p in ai_client.astream([{"role": "user", "content": "hi"}]):
+            out.append(p)
+        return out
+
+    fc = setup_fake({M0: lambda kw: iter([ch("Xin "), ch("chào"), ch("!")]) if kw.get("stream") else reply("ok")})
+    check("stream: nhận từng mẩu chữ theo thứ tự", _a15.run(collect()) == ["Xin ", "chào", "!"] and fc.chat.completions.calls[-1].get("stream") is True)
+    check("config: chat mặc định stream + reasoning minimal", config.CHAT_STREAM is True and config.GEMINI_REASONING in ("minimal", "low", ""))
+
+    fc = setup_fake({M0: NF, M1: lambda kw: iter([ch("ok")])})
+    check("stream: model 404 -> tự chuyển model khác", _a15.run(collect()) == ["ok"] and fc.chat.completions.calls[-1]["model"] == M1)
+
+    def boom_stream(kw):
+        def gen():
+            yield ch("nửa câu")
+            raise openai.InternalServerError("cắt giữa chừng")
+        return gen()
+    setup_fake({M0: boom_stream})
+    got, err = [], None
+    async def partial():
+        global_got = []
+        try:
+            async for p in ai_client.astream([{"role": "user", "content": "x"}]):
+                global_got.append(p)
+        except Exception as e:  # noqa: BLE001
+            return global_got, e
+        return global_got, None
+    got, err = _a15.run(partial())
+    check("stream: lỗi giữa chừng -> giữ phần đã nhận rồi ném lỗi", got == ["nửa câu"] and err is not None)
+
+    setup_fake({m: NF for m in (M0, *config.GEMINI_FALLBACK_MODELS)})
+    try:
+        _a15.run(collect()); kind = None
+    except ai_client.AIError as e:
+        kind = e.kind
+    check("stream: mọi model lỗi -> AIError", kind == "notfound")
+
+    def only_low(kw):
+        if kw.get("reasoning_effort") == "minimal":
+            return openai.BadRequestError("minimal unsupported")
+        return reply("ok")
+    ai_client._reasoning_ok.clear()
+    fc = setup_fake({M0: only_low})
+    ai_client.complete([{"role": "user", "content": "x"}])
+    efforts = [c.get("reasoning_effort") for c in fc.chat.completions.calls]
+    ai_client.complete([{"role": "user", "content": "x"}])
+    efforts2 = [c.get("reasoning_effort") for c in fc.chat.completions.calls][len(efforts):]
+    check("reasoning: minimal bị từ chối -> hạ xuống low", efforts[:2] == ["minimal", "low"], str(efforts))
+    check("reasoning: nhớ mức đã chạy được, không thử lại minimal", efforts2 == ["low"], str(efforts2))
+
+    # --- chuyển tiếp trả lời /dm
+    sent_to = []
+    class Target:
+        async def send(self, **kw): sent_to.append(kw)
+    class RBot:
+        def get_user(self, i): return Target() if i == 900 else None
+        async def fetch_user(self, i): raise discord.NotFound("x")
+    mod = _mod15.Moderation(RBot())
+    reacts = []
+    class Msg:
+        def __init__(self, uid, text="cảm ơn ạ"):
+            self.author = NS15(id=uid, display_name="Lan", __str__=None); self.content, self.attachments = text, []
+        async def add_reaction(self, e): reacts.append(e)
+    check("chưa có /dm thì không chuyển", _a15.run(mod.handle_dm_reply(Msg(5))) is False)
+    mod.set_relay(5, 900, "Nhà")
+    check("trả lời trong 60s -> chuyển cho mod, không để AI trả lời", _a15.run(mod.handle_dm_reply(Msg(5))) is True and len(sent_to) == 1 and "cảm ơn ạ" in str(sent_to[0]["embed"].description) and reacts == ["✅"])
+    check("trả lời lần 2 trong hạn vẫn chuyển", _a15.run(mod.handle_dm_reply(Msg(5, "thêm nữa"))) is True and len(sent_to) == 2)
+    mod._relay[5] = (900, time.time() - 1, "Nhà")
+    check("quá 60s -> không chuyển (AI trả lời như thường)", _a15.run(mod.handle_dm_reply(Msg(5))) is False and 5 not in mod._relay)
+    mod.set_relay(6, 12345, "Nhà")
+    reacts.clear()
+    check("không gửi được cho mod -> báo ❌, vẫn không để AI chen vào", _a15.run(mod.handle_dm_reply(Msg(6))) is True and reacts == ["❌"])
+    mod.set_relay(7, 900, "Nhà")
+    mod2 = _mod15.Moderation(RBot())
+    check("relay chỉ áp dụng đúng người nhận /dm", _a15.run(mod.handle_dm_reply(Msg(8))) is False)
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần AI nhanh / relay", False, repr(e))
+
+
+print("== 16. stream_reply trong kênh chat ==")
+try:
+    import asyncio as _a16
+    from types import SimpleNamespace as N16
+    from cogs.ai_chat import AIChat
+    log = []
+    class Sent:
+        def __init__(self, c): self.c = c
+        async def edit(self, content): self.c = content; log.append(("edit", content))
+        async def delete(self): log.append(("delete",))
+    class Chan:
+        async def send(self, c): log.append(("send", c))
+    class M16:
+        channel = Chan()
+        async def reply(self, c): log.append(("reply", c)); return Sent(c)
+    async def fake_stream(pieces, fail=None):
+        async def gen(messages, temperature=0.8, max_tokens=None):
+            for p in pieces: yield p
+            if fail: raise fail
+        return gen
+    orig = ai_client.astream
+    cog = AIChat(N16(user=None))
+    ai_client.astream = _a16.run(fake_stream(["Xin ", "chào ", "bạn"]))
+    out = _a16.run(cog.stream_reply(M16(), []))
+    check("stream_reply: trả toàn văn, tin cuối không còn con trỏ ▌", out == "Xin chào bạn" and log[0][0] == "reply" and log[-1] == ("edit", "Xin chào bạn"))
+    log.clear()
+    ai_client.astream = _a16.run(fake_stream(["a" * 2500]))
+    out = _a16.run(cog.stream_reply(M16(), []))
+    check("stream_reply: câu dài > 2000 ký tự được chia nhiều tin", len(out) == 2500 and all(len(x[1]) <= 2000 for x in log if x[0] in ("edit", "send", "reply")) and any(x[0] == "send" for x in log))
+    log.clear()
+    ai_client.astream = _a16.run(fake_stream([], fail=ai_client.AIError("busy")))
+    check("stream_reply: lỗi trước khi có chữ -> None (dùng cách thường)", _a16.run(cog.stream_reply(M16(), [])) is None and not log)
+    ai_client.astream = _a16.run(fake_stream(["một nửa"], fail=RuntimeError("ngắt")))
+    log.clear()
+    out = _a16.run(cog.stream_reply(M16(), []))
+    check("stream_reply: ngắt giữa chừng -> giữ phần đã có", out == "một nửa" and log[-1] == ("edit", "một nửa"))
+    ai_client.astream = _a16.run(fake_stream([], fail=ai_client.AIError("auth")))
+    try:
+        _a16.run(cog.stream_reply(M16(), [])); raised = False
+    except ai_client.AIError:
+        raised = True
+    check("stream_reply: key sai -> báo lỗi ngay", raised)
+    ai_client.astream = orig
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần stream_reply", False, repr(e))
 
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)

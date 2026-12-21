@@ -11,6 +11,7 @@ Client Gemini (qua endpoint tương thích OpenAI) dùng chung cho chat AI, ki�
 """
 import asyncio
 import re
+import threading
 import time
 from typing import Optional
 
@@ -121,17 +122,42 @@ def list_models() -> list:
 
 
 # ---------------------------------------------------------------- gọi API
-def _call(c, model, messages, temperature, max_tokens, reasoning):
+_reasoning_ok: dict = {}   # model -> mức reasoning đã được chấp nhận (tránh thử lại các mức bị từ chối)
+
+
+def _ladder(model: str, reasoning):
+    """Các mức reasoning thử lần lượt: minimal -> low -> bỏ tham số. Nhớ mức đã chạy được cho từng model."""
+    order = ["minimal", "low"]
+    if reasoning in order:
+        rungs = order[order.index(reasoning):] + [None]
+    else:
+        rungs = [reasoning, None] if reasoning else [None]
+    if model in _reasoning_ok and _reasoning_ok[model] in rungs:
+        rungs = rungs[rungs.index(_reasoning_ok[model]):]
+    return rungs
+
+
+def _build_kwargs(model, messages, temperature, max_tokens, rung, stream=False):
     kwargs = dict(messages=messages, model=model, temperature=temperature, max_tokens=max_tokens)
-    if reasoning:
-        kwargs["reasoning_effort"] = reasoning
-    try:
-        return c.chat.completions.create(**kwargs)
-    except BadRequestError:
-        if not reasoning:
-            raise
-        kwargs.pop("reasoning_effort")   # model không hỗ trợ reasoning_effort -> gọi lại không có
-        return c.chat.completions.create(**kwargs)
+    if rung:
+        kwargs["reasoning_effort"] = rung
+    if stream:
+        kwargs["stream"] = True
+    return kwargs
+
+
+def _call(c, model, messages, temperature, max_tokens, reasoning):
+    last = None
+    for rung in _ladder(model, reasoning):
+        try:
+            resp = c.chat.completions.create(**_build_kwargs(model, messages, temperature, max_tokens, rung))
+            _reasoning_ok[model] = rung
+            return resp
+        except BadRequestError as e:
+            last = e
+            if rung is None:
+                raise
+    raise last
 
 
 def _empty_by_length(resp) -> bool:
@@ -200,6 +226,89 @@ def complete(messages: list, temperature: float = 0.8, max_tokens: Optional[int]
     detail = errors[-1][1] if errors else "không có model nào để thử"
     _last_error = f"{kind}: {detail[:300]}"
     raise AIError(kind, detail)
+
+
+async def astream(messages: list, temperature: float = 0.8, max_tokens: Optional[int] = None):
+    """Sinh dần từng mẩu chữ từ Gemini (streaming) để bot trả lời hiện chữ ngay thay vì chờ xong cả câu.
+    Tự đổi model khi lỗi TRƯỚC khi có chữ đầu tiên; lỗi giữa chừng -> ném lỗi (caller giữ phần đã có).
+    Không có model nào stream được -> AIError."""
+    global _last_good, _last_error
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue = asyncio.Queue()
+    stop = threading.Event()
+    limit = max_tokens or config.CHAT_MAX_TOKENS
+    reasoning = config.GEMINI_REASONING or None
+
+    def put(kind, val=None):
+        loop.call_soon_threadsafe(q.put_nowait, (kind, val))
+
+    def worker():
+        global _last_good, _last_error
+        c = client()
+        errors = []
+        for name in _ordered_models():
+            got = False
+            try:
+                stream = None
+                for rung in _ladder(name, reasoning):
+                    try:
+                        stream = c.chat.completions.create(**_build_kwargs(name, messages, temperature, limit, rung, stream=True))
+                        _reasoning_ok[name] = rung
+                        break
+                    except BadRequestError:
+                        if rung is None:
+                            raise
+                for chunk in stream:
+                    if stop.is_set():
+                        try:
+                            stream.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                        return
+                    delta = chunk.choices[0].delta.content if getattr(chunk, "choices", None) else None
+                    if delta:
+                        got = True
+                        put("d", delta)
+                if got:
+                    _last_good, _last_error = name, ""
+                    put("end")
+                    return
+                errors.append(("empty", "stream rỗng"))
+            except (AuthenticationError, PermissionDeniedError) as e:
+                _last_error = f"{type(e).__name__}: {e}"
+                put("err", AIError("auth", str(e)))
+                return
+            except Exception as e:  # noqa: BLE001
+                if got:
+                    put("err", e)
+                    return
+                if isinstance(e, NotFoundError):
+                    _mark(name, DEAD_404); errors.append(("notfound", str(e)))
+                elif isinstance(e, RateLimitError):
+                    _mark(name, DEAD_RATE); errors.append(("quota", str(e)))
+                elif isinstance(e, BadRequestError):
+                    errors.append(("bad", str(e)))
+                    break
+                else:
+                    _mark(name, DEAD_TEMP); errors.append(("busy", str(e)))
+        kinds = [k for k, _ in errors]
+        kind = "bad" if "bad" in kinds else ("quota" if "quota" in kinds else ("busy" if "busy" in kinds else
+               ("notfound" if kinds and all(k == "notfound" for k in kinds) else "empty")))
+        _last_error = f"{kind}: {(errors[-1][1] if errors else '')[:300]}"
+        put("err", AIError(kind, errors[-1][1] if errors else "không có model"))
+
+    threading.Thread(target=worker, daemon=True).start()
+    try:
+        while True:
+            kind, val = await q.get()
+            if kind == "d":
+                yield val
+            elif kind == "end":
+                return
+            else:
+                raise val
+    finally:
+        stop.set()
 
 
 async def acomplete(messages: list, **kwargs):

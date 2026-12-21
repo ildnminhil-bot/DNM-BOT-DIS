@@ -98,6 +98,7 @@ class Moderation(commands.Cog):
         self._cfg: dict = {}              # guild_id -> cấu hình AutoMod
         self._custom: dict = {}           # guild_id -> (danh sách từ riêng, regex)
         self._recent = collections.defaultdict(collections.deque)  # (guild, user) -> [(thời gian, hash nội dung)]
+        self._relay: dict = {}            # user_id (người nhận /dm) -> (id mod, hạn, tên server)
         self._bot_deleted: set = set()    # id tin do bot tự xóa (khỏi log 2 lần)
 
     async def cog_load(self):
@@ -120,6 +121,36 @@ class Moderation(commands.Cog):
                 dq.popleft()
             if not dq:
                 self._recent.pop(key, None)
+
+    # ---------------- Chuyển tiếp trả lời /dm ----------------
+    def set_relay(self, target_id: int, sender_id: int, guild_name: str):
+        now = time.time()
+        self._relay = {k: v for k, v in self._relay.items() if v[1] > now}
+        self._relay[target_id] = (sender_id, now + config.DM_RELAY_SECONDS, guild_name)
+
+    async def handle_dm_reply(self, message: discord.Message) -> bool:
+        """Người nhận /dm trả lời trong DM trong thời hạn -> chuyển cho người đã nhắn, True nếu đã xử lý."""
+        entry = self._relay.get(message.author.id)
+        if entry is None:
+            return False
+        sender_id, expires, guild_name = entry
+        if expires <= time.time():
+            self._relay.pop(message.author.id, None)
+            return False
+        embed = discord.Embed(title=f"💬 {message.author.display_name} trả lời tin /dm của bạn",
+                              description=(message.content or "*(không có chữ)*")[:3500], color=discord.Color.blurple(),
+                              timestamp=discord.utils.utcnow())
+        embed.set_footer(text=f"Từ {message.author} • {guild_name}")
+        if message.attachments:
+            embed.add_field(name="Đính kèm", value="\n".join(a.url for a in message.attachments)[:1000], inline=False)
+        try:
+            target = self.bot.get_user(sender_id) or await self.bot.fetch_user(sender_id)
+            await target.send(embed=embed)
+        except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+            await helpers.safe_react(message, "❌")
+            return True
+        await helpers.safe_react(message, "✅")
+        return True
 
     # ---------------- Cấu hình ----------------
     async def get_cfg(self, guild_id: int) -> dict:
@@ -529,8 +560,11 @@ class Moderation(commands.Cog):
         if not has_perm(interaction.user, "manage_messages"):
             return await deny(interaction, "Lệnh này dành cho admin/mod thôi nhé 😉")
         try:
-            await user.send(f"📩 **Tin nhắn từ {interaction.guild.name}** (từ {interaction.user.display_name}):\n{noi_dung}")
-            await respond(interaction, f"📨 Đã gửi tin nhắn riêng cho **{user.display_name}**.", ephemeral=True)
+            await user.send(f"📩 **Tin nhắn từ {interaction.guild.name}** (từ {interaction.user.display_name}):\n{noi_dung}\n"
+                            f"*Bạn có thể trả lời ngay tại đây trong {config.DM_RELAY_SECONDS} giây, mình sẽ chuyển cho người gửi.*")
+            self.set_relay(user.id, interaction.user.id, interaction.guild.name)
+            await respond(interaction, f"📨 Đã gửi tin nhắn riêng cho **{user.display_name}**. Nếu họ trả lời trong {config.DM_RELAY_SECONDS} giây, "
+                                       "mình sẽ chuyển lời nhắn đó cho bạn (qua DM).", ephemeral=True)
         except (discord.Forbidden, discord.HTTPException):
             await respond(interaction, "Người này tắt DM, không gửi được.", ephemeral=True)
 

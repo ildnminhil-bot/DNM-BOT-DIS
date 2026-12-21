@@ -639,7 +639,11 @@ class OwnerDM(commands.Cog):
             return
         try:
             user = member or await self.bot.fetch_user(uid)
-            await user.send(f"📩 **Tin nhắn từ ban quản trị {guild.name}:**\n{text}")
+            await user.send(f"📩 **Tin nhắn từ ban quản trị {guild.name}:**\n{text}\n"
+                            f"*Bạn có thể trả lời ngay tại đây trong {config.DM_RELAY_SECONDS} giây, mình sẽ chuyển lại.*")
+            mod = self.bot.get_cog("Moderation")
+            if mod is not None:
+                mod.set_relay(user.id, message.author.id, guild.name)
             await self._say(message, f"📨 Đã nhắn riêng cho **{getattr(user, 'display_name', user.name)}**.")
         except discord.Forbidden:
             await self._say(message, "Người này đã tắt DM nên mình không nhắn được.")

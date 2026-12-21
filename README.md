@@ -2,6 +2,15 @@
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
+## v8.2.0 — AI nhanh hơn + trả lời /dm
+- **AI trả lời nhanh hơn:** chữ hiện dần (streaming, sửa tin nhắn ~1 giây/lần) thay vì chờ xong cả câu; chế độ suy nghĩ `minimal` (tự hạ xuống `low` nếu model không hỗ trợ); giới hạn câu trả lời chat 1024 token; prompt nhẹ hơn (không còn nhét 80 tên thành viên mỗi lần); đọc DB song song. Có ảnh đính kèm thì dùng cách gọi thường. Tắt streaming: `CHAT_STREAM=false`.
+- **Trả lời `/dm`:** người nhận `/dm` (hoặc `!nhan`) trả lời trong DM **trong 60 giây** thì bot chuyển lời đó cho người đã nhắn (kèm ✅), AI không chen vào. Quá 60 giây AI trả lời như bình thường.
+- Biến mới: `CHAT_MAX_TOKENS`, `CHAT_STREAM`; `GEMINI_REASONING` mặc định `minimal`.
+
+## v8.1.0 — Lời chào tùy chỉnh
+- `/welcome_style`: thêm **ảnh/GIF lớn**, tiêu đề, màu viền, chữ cuối khung, kiểu embed/chữ thường, tag người mới, gửi thêm DM, tự xóa sau N giây. Dùng cho cả lời chào và tạm biệt; có xem thử ngay khi lưu. Biến mới: `{tag}` `{id}` `{created}`.
+- Link ảnh phải là **https trực tiếp** (.gif/.png/.jpg/.webp, hoặc giphy / tenor / imgur). Link đính kèm của Discord sẽ hết hạn nên không nên dùng.
+
 ## v8.0.0 — Bot công khai
 - **Vào server là tự giới thiệu**: embed hướng dẫn bắt đầu nhanh, cảnh báo nếu thiếu quyền, kèm nút *Server hỗ trợ* / *Mời bot*.
 - **`/setup`**: admin gõ 1 lệnh, bot tự tạo kênh `thông-báo`, `nối-từ`, `mod-log` (mod-log chỉ quản trị xem được) và gán sẵn.

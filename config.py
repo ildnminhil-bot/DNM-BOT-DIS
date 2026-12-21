@@ -29,7 +29,12 @@ GEMINI_FALLBACK_MODELS = [
 # Model "thinking" tính cả phần suy nghĩ vào giới hạn token -> để dư kẻo câu trả lời bị rỗng
 MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "4096"))
 # Mức "suy nghĩ" của model: low = nhanh, ít tốn quota. Để trống để dùng mặc định của Google.
-GEMINI_REASONING = os.getenv("GEMINI_REASONING", "low").strip()
+# minimal = nhanh nhất; nếu model không hỗ trợ, bot tự hạ xuống low rồi bỏ tham số (xem ai_client._ladder)
+GEMINI_REASONING = os.getenv("GEMINI_REASONING", "minimal").strip()
+# Chat thường chỉ cần câu trả lời ngắn -> giới hạn thấp để nhanh hơn; hiển thị chữ chạy dần (streaming)
+CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "1024"))
+CHAT_STREAM = _env_bool("CHAT_STREAM", True)
+DM_RELAY_SECONDS = 60
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "60"))
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -54,7 +59,7 @@ MAX_IMAGES_PER_MESSAGE = 4
 MAX_IMAGE_BYTES = 6 * 1024 * 1024      # 6 MB
 MAX_FILE_BYTES = 1_000_000             # 1 MB
 MAX_FILE_CHARS = 3000
-MAX_MEMBERS_LISTED = 80
+MAX_MEMBERS_LISTED = 10   # chỉ liệt kê thành viên có tên xuất hiện trong tin nhắn (nhẹ prompt, nhanh hơn)
 MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
