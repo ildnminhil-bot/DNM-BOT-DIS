@@ -1,8 +1,8 @@
 """
 Cog Public (v8): tính năng cho bot công khai ở nhiều server.
 - Tự giới thiệu khi vào server mới (kèm nút Hỗ trợ / Mời bot, cảnh báo nếu thiếu quyền).
-- Mã mời server hỗ trợ: bot tự tạo & lưu mã vĩnh viễn từ SUPPORT_GUILD_ID -> /hotro.
-- /invite, /about, /feedback, /privacy, /changelog, /setup (cài đặt nhanh), /xoadulieu.
+- Mã mời server hỗ trợ: bot tự tạo & lưu mã vĩnh viễn từ SUPPORT_GUILD_ID -> /support.
+- /invite, /about, /feedback, /privacy, /changelog, /setup (cài đặt nhanh), /deletedata.
 - Danh sách chặn (server / người dùng) do chủ bot quản lý bằng DM; áp dụng cho mọi lệnh slash.
 - Đếm lượt dùng lệnh, báo chủ bot khi bot vào / rời server, cập nhật trạng thái "N server".
 """
@@ -27,9 +27,9 @@ REQUIRED_PERMS = (
     ("manage_channels", "Quản lý kênh (/lock, /setup)"),
 )
 CHANGELOG = (
-    "**v8.0** — Bot công khai: tự giới thiệu khi vào server, `/setup`, `/hotro`, `/invite`, `/about`, `/feedback`, giveaway, todo, "
-    "chặn người/server xấu, `/xoadulieu`.\n"
-    "**v7.1** — Sửa lỗi Gemini (tự chọn model còn sống), `/hoi` `/dich` `/tomtat` `/vietlai` `/giaithich`, `/calc`.\n"
+    "**v8.0** — Bot công khai: tự giới thiệu khi vào server, `/setup`, `/support`, `/invite`, `/about`, `/feedback`, giveaway, todo, "
+    "chặn người/server xấu, `/deletedata`.\n"
+    "**v7.1** — Sửa lỗi Gemini (tự chọn model còn sống), `/ask` `/translate` `/summarize` `/rewrite` `/explain`, `/calc`.\n"
     "**v7.0** — Nối từ có kiểm tra nghĩa, AutoMod tùy chọn, level, chào mừng, quản lý server nâng cao."
 )
 PRIVACY = (
@@ -39,9 +39,9 @@ PRIVACY = (
     "• Khi bạn chat với AI: **12 tin nhắn gần nhất** của bạn trong kênh đó để bot nhớ ngữ cảnh. "
     "Nội dung gửi cho Gemini (Google) để tạo câu trả lời.\n\n"
     "**Bot KHÔNG** đọc DM của bạn với người khác, không bán dữ liệu, không lưu mật khẩu hay thông tin thanh toán.\n\n"
-    "**Xóa dữ liệu:** `/clear` `/reset` xóa dữ liệu AI của riêng bạn · quản trị viên dùng `/xoadulieu` để xóa toàn bộ dữ liệu của server "
+    "**Xóa dữ liệu:** `/clear` `/reset` xóa dữ liệu AI của riêng bạn · quản trị viên dùng `/deletedata` để xóa toàn bộ dữ liệu của server "
     "(hoặc chỉ cần kick bot rồi dùng lệnh này trước khi rời).\n"
-    "Khiếu nại / hỏi thêm: `/hotro`."
+    "Khiếu nại / hỏi thêm: `/support`."
 )
 TIPS_INTRO = (
     "🚀 **Bắt đầu nhanh**\n"
@@ -301,13 +301,13 @@ class Public(commands.Cog):
             color=discord.Color.blurple(),
         )
         embed.add_field(name="🛡️ Quản lý", value="warn · mute · kick · ban · purge · lock · AutoMod · log", inline=True)
-        embed.add_field(name="🧠 AI", value="chat · `/hoi` · `/dich` · `/tomtat` · `/giaithich`", inline=True)
+        embed.add_field(name="🧠 AI", value="chat · `/ask` · `/translate` · `/summarize` · `/explain`", inline=True)
         embed.add_field(name="🎮 Vui", value="nối từ · level · giveaway · `/rps` · `/ship`", inline=True)
         miss = missing_perms(guild)
         if miss:
             embed.add_field(name="⚠️ Mình đang thiếu quyền", value=", ".join(miss)[:1000] +
                             "\nVào Cài đặt server → Vai trò → role của bot để bật thêm, nếu bạn muốn dùng đủ tính năng.", inline=False)
-        embed.set_footer(text=f"{config.BOT_VERSION} • /hotro nếu cần giúp đỡ")
+        embed.set_footer(text=f"{config.BOT_VERSION} • /support nếu cần giúp đỡ")
         return embed
 
     @commands.Cog.listener()
@@ -331,7 +331,7 @@ class Public(commands.Cog):
     async def on_guild_remove(self, guild: discord.Guild):
         await self._notify(f"➖ Rời server **{guild.name}** (`{guild.id}`) · {guild.member_count} thành viên\n"
                            f"Còn lại: **{len(self.bot.guilds)}** server\n"
-                           "(Dữ liệu server vẫn được giữ phòng khi mời lại; quản trị viên có thể xóa bằng `/xoadulieu`.)")
+                           "(Dữ liệu server vẫn được giữ phòng khi mời lại; quản trị viên có thể xóa bằng `/deletedata`.)")
         await self.bot.apply_presence()
 
     # ==================== Lệnh ====================
@@ -345,7 +345,7 @@ class Public(commands.Cog):
         embed.set_footer(text=f"Hoặc liên hệ trực tiếp: {config.SUPPORT_CONTACT}")
         await respond(interaction, embed=embed, view=link_view([("Tham gia server hỗ trợ", url)]))
 
-    @app_commands.command(name="hotro", description="Nhận mã mời vào server hỗ trợ của bot.")
+    @app_commands.command(name="support", description="Nhận mã mời vào server hỗ trợ của bot.")
     async def hotro(self, interaction: discord.Interaction):
         await interaction.response.defer()
         await self.send_support(interaction)
@@ -386,11 +386,12 @@ class Public(commands.Cog):
                                 app_commands.Choice(name="Báo lỗi", value="baoloi"),
                                 app_commands.Choice(name="Khác", value="khac")])
     @app_commands.checks.cooldown(1, 120.0, key=lambda i: i.user.id)
+    @app_commands.rename(loai="type", noi_dung="content")
     async def feedback(self, interaction: discord.Interaction, loai: app_commands.Choice[str],
                        noi_dung: app_commands.Range[str, 10, 1000]):
         owner = self.bot.get_cog("OwnerDM")
         if owner is None or not config.OWNER_IDS:
-            return await deny(interaction, "Chủ bot chưa cấu hình nhận phản hồi. Dùng `/hotro` để vào server hỗ trợ nhé.")
+            return await deny(interaction, "Chủ bot chưa cấu hình nhận phản hồi. Dùng `/support` để vào server hỗ trợ nhé.")
         embed = discord.Embed(title=f"📬 {loai.name}", description=noi_dung, color=discord.Color.orange(), timestamp=discord.utils.utcnow())
         embed.add_field(name="Từ", value=f"{interaction.user} (`{interaction.user.id}`)", inline=True)
         if interaction.guild:
@@ -408,7 +409,7 @@ class Public(commands.Cog):
         guild = interaction.guild
         if not guild.me.guild_permissions.manage_channels:
             return await deny(interaction, "Mình cần quyền **Quản lý kênh** để tạo kênh. Hãy cấp quyền rồi chạy lại `/setup`, "
-                                           "hoặc tự đặt kênh bằng `/setkenh`.")
+                                           "hoặc tự đặt kênh bằng `/setchannel`.")
         await interaction.response.defer()
         me_ow = discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True, read_message_history=True)
         plan = (("announce", "thông-báo", {guild.default_role: discord.PermissionOverwrite(send_messages=False), guild.me: me_ow}),
@@ -432,7 +433,7 @@ class Public(commands.Cog):
             lines.append(f"🆕 {ch.mention} — đã tạo" + (" (chỉ quản trị xem được)" if key == "modlog" else ""))
             if key == "wordchain":
                 try:
-                    await ch.send("🔤 **Nối từ bắt đầu!** Gõ một từ **2 tiếng có nghĩa**, người sau nối bằng tiếng cuối. Dùng `/noitu trangthai` để xem tiến độ.")
+                    await ch.send("🔤 **Nối từ bắt đầu!** Gõ một từ **2 tiếng có nghĩa**, người sau nối bằng tiếng cuối. Dùng `/wordchain status` để xem tiến độ.")
                 except discord.HTTPException:
                     pass
         embed = discord.Embed(title="⚙️ Cài đặt nhanh xong", description="\n".join(lines), color=discord.Color.green())
@@ -443,7 +444,7 @@ class Public(commands.Cog):
             embed.add_field(name="⚠️ Bot còn thiếu quyền", value=", ".join(miss)[:900], inline=False)
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="xoadulieu", description="Xóa TOÀN BỘ dữ liệu bot đã lưu cho server này (không hoàn tác).")
+    @app_commands.command(name="deletedata", description="Xóa TOÀN BỘ dữ liệu bot đã lưu cho server này (không hoàn tác).")
     @app_commands.default_permissions(administrator=True)
     @app_commands.guild_only()
     async def xoadulieu(self, interaction: discord.Interaction):

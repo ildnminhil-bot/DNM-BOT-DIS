@@ -167,6 +167,7 @@ class AIChat(commands.Cog):
 
     @app_commands.command(name="persona", description="Thay doi tinh cach nhan vat cua bot.")
     @app_commands.describe(mo_ta="Vi du: mot ong gia kho tinh, thich ca khia nhung tam tot")
+    @app_commands.rename(mo_ta="description")
     async def persona(self, interaction: discord.Interaction, mo_ta: str):
         await db.set_user_setting(interaction.user.id, "persona", mo_ta)
         await interaction.response.send_message(f"🎭 Ok, gio minh se dong vai:\n> {mo_ta}")

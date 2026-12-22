@@ -88,12 +88,12 @@ print("== 4. Lệnh slash ==")
 try:
     cmds = {c.name for c in main.bot.tree.get_commands()}
     need = {
-        "chaton", "chatoff", "warn", "unwarn", "ban", "remind", "8ball", "poll", "help", "ping", "setkenh",
-        "hotro", "invite", "about", "setup", "xoadulieu", "feedback", "privacy", "changelog",
-        "welcome_style", "giveaway", "noitu", "todo", "servericon", "emoji", "banner", "truyencuoi", "tuvi",
-        "hoi", "dich", "tomtat", "vietlai", "giaithich", "aistatus", "calc", "timestamp", "random",
-        "role_them", "role_xoa", "role_panel", "lock", "unlock", "nick", "giaorole", "thurole", "banlist", "automod",
-        "tucam", "serverconfig", "welcome_set", "autorole", "rank", "topxp", "afk", "rps", "ship",
+        "chaton", "chatoff", "warn", "unwarn", "ban", "remind", "8ball", "poll", "help", "ping", "setchannel",
+        "support", "invite", "about", "setup", "deletedata", "feedback", "privacy", "changelog",
+        "welcome_style", "giveaway", "wordchain", "todo", "servericon", "emoji", "banner", "joke", "horoscope",
+        "ask", "translate", "summarize", "rewrite", "explain", "aistatus", "calc", "timestamp", "random",
+        "role_add", "role_remove", "role_panel", "lock", "unlock", "nick", "giverole", "takerole", "banlist", "automod",
+        "badwords", "serverconfig", "welcome_set", "autorole", "rank", "topxp", "afk", "rps", "ship",
     }
     check("đủ lệnh slash", need.issubset(cmds), f"thiếu: {need - cmds}")
     check(f"số lệnh ({len(cmds)}) <= 100 (giới hạn Discord)", len(cmds) <= 100)
@@ -632,7 +632,7 @@ try:
                 return FakeInvite(code)
         pub = _pub.Public(FakeBot())
         u1 = await pub.get_support_invite()
-        check("/hotro: bot tự tạo mã mời vĩnh viễn từ server hỗ trợ", u1 == "https://discord.gg/abc1" and ch.created == 1)
+        check("/support: bot tự tạo mã mời vĩnh viễn từ server hỗ trợ", u1 == "https://discord.gg/abc1" and ch.created == 1)
         u2 = await pub.get_support_invite()
         check("mã được lưu & dùng lại, không tạo thêm", u2 == u1 and ch.created == 1 and await db.get_kv(0, "support_invite") == "abc1")
         pub._invite_checked = 0; gone["v"] = True
@@ -672,7 +672,7 @@ try:
         # xóa dữ liệu server
         await db.set_kv(4242, "automod", "{}"); await db.set_channel(4242, "announce", 9); await db.add_warn(4242, 1, "x"); await db.set_kv(4243, "automod", "{}")
         removed = await db.delete_guild_data(4242, [9])
-        check("/xoadulieu xóa sạch dữ liệu 1 server, không đụng server khác",
+        check("/deletedata xóa sạch dữ liệu 1 server, không đụng server khác",
               await db.get_kv(4242, "automod") is None and await db.get_channel_id(4242, "announce") is None
               and not await db.get_warns(4242, 1) and await db.get_kv(4243, "automod") == "{}" and sum(removed.values()) >= 3)
         check("xóa dữ liệu không đụng dữ liệu toàn cục (guild 0)", await db.get_kv(0, "cmd_usage") is not None)
@@ -853,6 +853,31 @@ try:
 except Exception as e:  # noqa: BLE001
     import traceback; traceback.print_exc()
     check("phần stream_reply", False, repr(e))
+
+
+print("== 17. Tên lệnh tiếng Anh ==")
+try:
+    import asyncio as _a17, glob as _g17, re as _r17
+    from types import SimpleNamespace as N17
+    old = ["hoi","dich","tomtat","vietlai","giaithich","setkenh","xoakenh","noitu","hotro","xoadulieu","baocao","tucam",
+           "giaorole","thurole","truyencuoi","tuvi","level_cauhinh","xp_dat","welcome_tat","autorole_tat","role_them"]
+    src = "".join(open(f, encoding="utf-8").read() for f in _g17.glob("cogs/*.py"))
+    left = [o for o in old if _r17.search(rf'command\(name="{o}"', src) or _r17.search(rf"(?<![\w.])/{o}(?!\w)", src)]
+    check("không còn tên lệnh tiếng Việt trong code/câu chữ", not left, str(left))
+    from cogs.fun import Fun
+    out = []
+    async def _send(text, **kw): out.append(text)
+    cog = Fun(N17())
+    it = N17(user=N17(id=1, display_name="An"), response=N17(send_message=_send))
+    for name in ("truth", "dare", "wouldyourather", "fortune", "slots"):
+        _a17.run(getattr(Fun, name).callback(cog, it))
+    _a17.run(Fun.reverse.callback(cog, it, "abc"))
+    _a17.run(Fun.hug.callback(cog, it, N17(id=2, display_name="Bình")))
+    _a17.run(Fun.slap.callback(cog, it, N17(id=1, display_name="An")))
+    check("các lệnh /fun chạy được", len(out) == 8 and "cba" in out[5] and "Bình" in out[6] and "chọn người khác" in out[7], str(out))
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần tên lệnh tiếng Anh", False, repr(e))
 
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)

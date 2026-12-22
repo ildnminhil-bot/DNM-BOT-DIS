@@ -141,7 +141,7 @@ def invalidate_channel_cache(guild_id: Optional[int] = None, key: Optional[str] 
 
 
 async def resolve_channel(guild: discord.Guild, key: str) -> Optional[discord.TextChannel]:
-    """Tìm kênh cho 1 chức năng: ưu tiên /setkenh đã lưu, nếu không có thì dò
+    """Tìm kênh cho 1 chức năng: ưu tiên /setchannel đã lưu, nếu không có thì dò
     theo tên kênh trong config.DEFAULT_CHANNEL_NAMES (không phân biệt dấu)."""
     now = time.time()
     cached = _channel_cache.get((guild.id, key))

@@ -529,7 +529,7 @@ class OwnerDM(commands.Cog):
             await self._say(
                 message,
                 f"Chưa tìm thấy kênh thông báo trong **{guild.name}**. Hãy đặt tên kênh là `thông-báo`, "
-                "hoặc dùng `/setkenh` trong server để chỉ định.",
+                "hoặc dùng `/setchannel` trong server để chỉ định.",
             )
             return
 

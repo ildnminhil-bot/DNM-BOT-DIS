@@ -26,6 +26,7 @@ class Management(commands.Cog):
     @app_commands.command(name="lock", description="Khóa kênh: thành viên thường không gửi được tin.")
     @app_commands.describe(kenh="Kênh cần khóa (mặc định: kênh hiện tại)", ly_do="Lý do")
     @app_commands.guild_only()
+    @app_commands.rename(kenh="channel", ly_do="reason")
     async def lock(self, interaction: discord.Interaction, kenh: discord.TextChannel = None, ly_do: str = "Không rõ"):
         if not has_perm(interaction.user, "manage_channels"):
             await interaction.response.send_message("Cần quyền Manage Channels 🙅", ephemeral=True)
@@ -46,6 +47,7 @@ class Management(commands.Cog):
     @app_commands.command(name="unlock", description="Mở khóa kênh đã bị /lock.")
     @app_commands.describe(kenh="Kênh cần mở (mặc định: kênh hiện tại)")
     @app_commands.guild_only()
+    @app_commands.rename(kenh="channel")
     async def unlock(self, interaction: discord.Interaction, kenh: discord.TextChannel = None):
         if not has_perm(interaction.user, "manage_channels"):
             await interaction.response.send_message("Cần quyền Manage Channels 🙅", ephemeral=True)
@@ -67,6 +69,7 @@ class Management(commands.Cog):
     @app_commands.command(name="nick", description="Đổi biệt danh của thành viên (bỏ trống = xóa biệt danh).")
     @app_commands.describe(user="Thành viên", ten="Biệt danh mới (tối đa 32 ký tự)")
     @app_commands.guild_only()
+    @app_commands.rename(ten="name")
     async def nick(self, interaction: discord.Interaction, user: discord.Member, ten: str = None):
         if not has_perm(interaction.user, "manage_nicknames"):
             await interaction.response.send_message("Cần quyền Manage Nicknames 🙅", ephemeral=True)
@@ -86,7 +89,7 @@ class Management(commands.Cog):
         msg = f"✏️ Đã đổi biệt danh của {user.mention} thành **{ten}**." if ten else f"✏️ Đã xóa biệt danh của {user.mention}."
         await interaction.response.send_message(msg)
 
-    @app_commands.command(name="giaorole", description="Giao 1 role cho thành viên.")
+    @app_commands.command(name="giverole", description="Giao 1 role cho thành viên.")
     @app_commands.describe(user="Thành viên", role="Role cần giao")
     @app_commands.guild_only()
     async def giaorole(self, interaction: discord.Interaction, user: discord.Member, role: discord.Role):
@@ -109,7 +112,7 @@ class Management(commands.Cog):
         await self._log(interaction.guild, "➕ Giao role", discord.Color.green(), user.mention,
                         interaction.user.mention, f"Role: {role.name}")
 
-    @app_commands.command(name="thurole", description="Thu hồi 1 role của thành viên.")
+    @app_commands.command(name="takerole", description="Thu hồi 1 role của thành viên.")
     @app_commands.describe(user="Thành viên", role="Role cần thu hồi")
     @app_commands.guild_only()
     async def thurole(self, interaction: discord.Interaction, user: discord.Member, role: discord.Role):

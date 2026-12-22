@@ -4,7 +4,7 @@ Cog Channels: mỗi chức năng gắn với 1 kênh riêng trong server.
 - #nhận-role : bảng chọn role bằng nút bấm, người dùng tự bấm để nhận/bỏ role.
 - #nối-từ    : trò chơi nối từ tiếng Việt. TỪ PHẢI CÓ NGHĨA RÕ RÀNG mới được tính
                (xem wordcheck.py: từ điển local -> cache -> Gemini).
-- /setkenh   : admin chỉ định kênh cho từng chức năng (nếu không, bot tự dò theo TÊN kênh).
+- /setchannel   : admin chỉ định kênh cho từng chức năng (nếu không, bot tự dò theo TÊN kênh).
 
 Việc đăng thông báo KHÔNG còn là lệnh slash: chủ bot nhắn riêng (DM) cho bot
 `thông báo: "..."` -> xem cogs/owner.py.
@@ -113,13 +113,14 @@ class Channels(commands.Cog):
                 continue
             self.bot.add_view(SelfRoleView(roles), message_id=message_id)
 
-    # ---------------- /setkenh ----------------
-    @app_commands.command(name="setkenh", description="Chỉ định kênh dùng cho một chức năng của bot.")
+    # ---------------- /setchannel ----------------
+    @app_commands.command(name="setchannel", description="Chỉ định kênh dùng cho một chức năng của bot.")
     @app_commands.describe(loai="Chức năng cần gán kênh", kenh="Kênh sẽ dùng cho chức năng này")
     @app_commands.choices(
         loai=[app_commands.Choice(name=config.CHANNEL_KEY_LABELS[k], value=k) for k in config.CHANNEL_KEYS]
     )
     @app_commands.guild_only()
+    @app_commands.rename(loai="type", kenh="channel")
     async def setkenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str], kenh: discord.TextChannel):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server để đặt kênh 🙅", ephemeral=True)
@@ -128,12 +129,13 @@ class Channels(commands.Cog):
         helpers.invalidate_channel_cache(interaction.guild_id, loai.value)
         await interaction.response.send_message(f"✅ Đã gán **{loai.name}** cho kênh {kenh.mention}.")
 
-    @app_commands.command(name="xoakenh", description="Bỏ cài đặt kênh thủ công (bot sẽ tự dò theo tên kênh).")
+    @app_commands.command(name="removechannel", description="Bỏ cài đặt kênh thủ công (bot sẽ tự dò theo tên kênh).")
     @app_commands.describe(loai="Chức năng cần bỏ cài đặt")
     @app_commands.choices(
         loai=[app_commands.Choice(name=config.CHANNEL_KEY_LABELS[k], value=k) for k in config.CHANNEL_KEYS]
     )
     @app_commands.guild_only()
+    @app_commands.rename(loai="type")
     async def xoakenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str]):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
@@ -146,10 +148,10 @@ class Channels(commands.Cog):
     async def _post_or_refresh_panel(self, guild: discord.Guild) -> str:
         channel = await helpers.resolve_channel(guild, "selfrole")
         if channel is None:
-            return "Chưa tìm thấy kênh nhận role. Dùng `/setkenh` để chỉ định, hoặc đặt tên kênh là `nhận-role`."
+            return "Chưa tìm thấy kênh nhận role. Dùng `/setchannel` để chỉ định, hoặc đặt tên kênh là `nhận-role`."
         roles = await db.list_self_roles(guild.id)
         if not roles:
-            return "Chưa có role nào để chọn. Dùng `/role_them` để thêm trước."
+            return "Chưa có role nào để chọn. Dùng `/role_add` để thêm trước."
 
         view = SelfRoleView(roles)
         raw = await db.get_kv(guild.id, "selfrole_panel")
@@ -179,9 +181,10 @@ class Channels(commands.Cog):
         self.bot.add_view(view, message_id=new_message.id)
         return f"✅ Đã đăng bảng chọn role trong {channel.mention}."
 
-    @app_commands.command(name="role_them", description="Thêm 1 role vào bảng tự nhận role.")
+    @app_commands.command(name="role_add", description="Thêm 1 role vào bảng tự nhận role.")
     @app_commands.describe(role="Role cần thêm", ten="Tên hiển thị trên nút (tùy chọn)", emoji="Emoji cho nút (tùy chọn)")
     @app_commands.guild_only()
+    @app_commands.rename(ten="name")
     async def role_them(self, interaction: discord.Interaction, role: discord.Role, ten: str = None, emoji: str = None):
         if not has_perm(interaction.user, "manage_roles"):
             await interaction.response.send_message("Cần quyền Manage Roles 🙅", ephemeral=True)
@@ -201,7 +204,7 @@ class Channels(commands.Cog):
         msg = await self._post_or_refresh_panel(interaction.guild)
         await interaction.followup.send(f"✅ Đã thêm role **{role.name}**.\n{msg}")
 
-    @app_commands.command(name="role_xoa", description="Xóa 1 role khỏi bảng tự nhận role.")
+    @app_commands.command(name="role_remove", description="Xóa 1 role khỏi bảng tự nhận role.")
     @app_commands.describe(role="Role cần xóa khỏi bảng chọn")
     @app_commands.guild_only()
     async def role_xoa(self, interaction: discord.Interaction, role: discord.Role):
@@ -351,11 +354,11 @@ class Channels(commands.Cog):
         channel = await helpers.resolve_channel(interaction.guild, "wordchain")
         if channel is None:
             await interaction.response.send_message(
-                "Chưa tìm thấy kênh nối từ. Dùng `/setkenh` để chỉ định, hoặc đặt tên kênh là `nối-từ`.", ephemeral=True
+                "Chưa tìm thấy kênh nối từ. Dùng `/setchannel` để chỉ định, hoặc đặt tên kênh là `nối-từ`.", ephemeral=True
             )
         return channel
 
-    noitu_group = app_commands.Group(name="noitu", description="Nối từ: trạng thái, xếp hạng, kiểm tra từ, gợi ý.", guild_only=True)
+    noitu_group = app_commands.Group(name="wordchain", description="Nối từ: trạng thái, xếp hạng, kiểm tra từ, gợi ý.", guild_only=True)
 
     @noitu_group.command(name="reset", description="Reset ván nối từ hiện tại (xóa từ đã dùng, chơi lại từ đầu).")
     async def noitu_reset(self, interaction: discord.Interaction):
@@ -375,7 +378,7 @@ class Channels(commands.Cog):
             f"🔄 Đã reset ván nối từ trong {channel.mention}.{extra} Ai nối từ đầu tiên nào!"
         )
 
-    @noitu_group.command(name="bxh", description="Xem bảng xếp hạng nối từ của server.")
+    @noitu_group.command(name="leaderboard", description="Xem bảng xếp hạng nối từ của server.")
     async def noitu_bxh(self, interaction: discord.Interaction):
         top = await db.get_wordchain_leaderboard(interaction.guild_id, limit=10)
         if not top:
@@ -386,7 +389,7 @@ class Channels(commands.Cog):
         embed = discord.Embed(title="🔤 Bảng xếp hạng Nối từ", description="\n".join(lines), color=discord.Color.teal())
         await interaction.response.send_message(embed=embed)
 
-    @noitu_group.command(name="trangthai", description="Xem từ hiện tại và tiếng cần nối trong ván nối từ.")
+    @noitu_group.command(name="status", description="Xem từ hiện tại và tiếng cần nối trong ván nối từ.")
     async def noitu_trangthai(self, interaction: discord.Interaction):
         channel = await self._wordchain_channel_or_reply(interaction)
         if channel is None:
@@ -406,9 +409,10 @@ class Channels(commands.Cog):
         embed.set_footer(text=f"Kỷ lục chuỗi: {record} từ")
         await interaction.response.send_message(embed=embed)
 
-    @noitu_group.command(name="kiemtra", description="Kiểm tra 1 từ 2 tiếng có nghĩa rõ ràng không.")
+    @noitu_group.command(name="check", description="Kiểm tra 1 từ 2 tiếng có nghĩa rõ ràng không.")
     @app_commands.describe(tu="Từ 2 tiếng cần kiểm tra, ví dụ: học sinh")
     @app_commands.checks.cooldown(1, 5.0, key=lambda i: i.user.id)
+    @app_commands.rename(tu="word")
     async def noitu_kiemtra(self, interaction: discord.Interaction, tu: str):
         if not wordcheck.is_wellformed(tu):
             await interaction.response.send_message("Từ phải gồm đúng **2 tiếng**, chỉ có chữ cái tiếng Việt.", ephemeral=True)
@@ -425,7 +429,7 @@ class Channels(commands.Cog):
             extra = f"\n💬 *{verdict.meaning}*" if verdict.meaning else ""
             await interaction.followup.send(f"🚫 **{word}** không có nghĩa rõ ràng.{extra}")
 
-    @noitu_group.command(name="goiy", description="Nhờ bot gợi ý từ để nối tiếp.")
+    @noitu_group.command(name="hint", description="Nhờ bot gợi ý từ để nối tiếp.")
     @app_commands.checks.cooldown(1, 30.0, key=lambda i: i.user.id)
     async def noitu_goiy(self, interaction: discord.Interaction):
         channel = await self._wordchain_channel_or_reply(interaction)
@@ -445,7 +449,7 @@ class Channels(commands.Cog):
                 text = f"😅 Mình bí rồi, chưa nghĩ ra từ nào bắt đầu bằng **{need}**. Tự thử vận may đi!"
         await interaction.followup.send(text)
 
-    @noitu_group.command(name="tudien", description="Admin: cho phép/cấm 1 từ riêng cho server, xem danh sách ghi đè.")
+    @noitu_group.command(name="dictionary", description="Admin: cho phép/cấm 1 từ riêng cho server, xem danh sách ghi đè.")
     @app_commands.describe(hanh_dong="Việc cần làm", tu="Từ 2 tiếng (không cần khi xem danh sách)", y_nghia="Giải nghĩa ngắn (tùy chọn)")
     @app_commands.choices(hanh_dong=[
         app_commands.Choice(name="Cho phép từ", value="them"),
@@ -453,6 +457,7 @@ class Channels(commands.Cog):
         app_commands.Choice(name="Xóa ghi đè (về mặc định)", value="xoa"),
         app_commands.Choice(name="Xem danh sách ghi đè", value="xem"),
     ])
+    @app_commands.rename(hanh_dong="action", tu="word", y_nghia="meaning")
     async def noitu_tudien(self, interaction: discord.Interaction, hanh_dong: app_commands.Choice[str],
                            tu: str = None, y_nghia: str = None):
         if not has_perm(interaction.user, "manage_messages"):
@@ -469,7 +474,7 @@ class Channels(commands.Cog):
             await interaction.response.send_message("**Từ do admin ghi đè:**\n" + "\n".join(lines), ephemeral=True)
             return
         if not tu or not wordcheck.is_wellformed(tu):
-            await interaction.response.send_message("Cần nhập `tu` gồm đúng **2 tiếng** chữ cái tiếng Việt.", ephemeral=True)
+            await interaction.response.send_message("Cần nhập `word` gồm đúng **2 tiếng** chữ cái tiếng Việt.", ephemeral=True)
             return
         word = wordcheck.normalize_word(tu)
         if action == "xoa":

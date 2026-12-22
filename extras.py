@@ -1,6 +1,6 @@
 """
 Cog Extras (v8): giveaway (nút bấm, bền qua restart), danh sách việc cần làm (/todo),
-và vài lệnh tiện ích / giải trí: /servericon /emoji /banner /truyencuoi /tuvi.
+và vài lệnh tiện ích / giải trí: /servericon /emoji /banner /joke /horoscope.
 """
 import asyncio
 import json
@@ -126,9 +126,10 @@ class Extras(commands.Cog):
 
     gw_group = app_commands.Group(name="giveaway", description="Giveaway có nút tham gia (cần quyền quản lý server).", guild_only=True)
 
-    @gw_group.command(name="tao", description="Tạo giveaway có nút tham gia.")
+    @gw_group.command(name="create", description="Tạo giveaway có nút tham gia.")
     @app_commands.describe(thoi_gian="Thời lượng, vd 30m, 2h, 1d (tối đa 30 ngày)", phan_thuong="Phần thưởng",
                            so_nguoi_thang="Số người thắng (1-20)")
+    @app_commands.rename(thoi_gian="duration", phan_thuong="prize", so_nguoi_thang="winners")
     async def giveaway_tao(self, interaction: discord.Interaction, thoi_gian: str,
                            phan_thuong: app_commands.Range[str, 1, 100], so_nguoi_thang: app_commands.Range[int, 1, 20] = 1):
         if not has_perm(interaction.user, "manage_guild"):
@@ -153,8 +154,9 @@ class Extras(commands.Cog):
             return None, None, None
         return key, json.loads(raw), interaction.guild_id
 
-    @gw_group.command(name="ketthuc", description="Kết thúc giveaway ngay và chọn người thắng.")
+    @gw_group.command(name="end", description="Kết thúc giveaway ngay và chọn người thắng.")
     @app_commands.describe(id_tin_nhan="ID tin nhắn của giveaway")
+    @app_commands.rename(id_tin_nhan="message_id")
     async def giveaway_ketthuc(self, interaction: discord.Interaction, id_tin_nhan: str):
         if not has_perm(interaction.user, "manage_guild"):
             return await deny(interaction, "Cần quyền quản lý server 🙅")
@@ -162,12 +164,13 @@ class Extras(commands.Cog):
         if data is None:
             return
         if data.get("ended"):
-            return await deny(interaction, "Giveaway này đã kết thúc rồi. Dùng `/giveaway chonlai` nếu muốn bốc lại.")
+            return await deny(interaction, "Giveaway này đã kết thúc rồi. Dùng `/giveaway reroll` nếu muốn bốc lại.")
         await respond(interaction, "⏹️ Đang kết thúc giveaway...", ephemeral=True)
         await self.finish_giveaway(gid, key, data)
 
-    @gw_group.command(name="chonlai", description="Bốc thêm 1 người thắng mới cho giveaway đã kết thúc.")
+    @gw_group.command(name="reroll", description="Bốc thêm 1 người thắng mới cho giveaway đã kết thúc.")
     @app_commands.describe(id_tin_nhan="ID tin nhắn của giveaway")
+    @app_commands.rename(id_tin_nhan="message_id")
     async def giveaway_chonlai(self, interaction: discord.Interaction, id_tin_nhan: str):
         if not has_perm(interaction.user, "manage_guild"):
             return await deny(interaction, "Cần quyền quản lý server 🙅")
@@ -175,7 +178,7 @@ class Extras(commands.Cog):
         if data is None:
             return
         if not data.get("ended"):
-            return await deny(interaction, "Giveaway chưa kết thúc. Dùng `/giveaway ketthuc` trước.")
+            return await deny(interaction, "Giveaway chưa kết thúc. Dùng `/giveaway end` trước.")
         new = pick_winners(data["users"], 1, exclude=data.get("winners", []))
         if not new:
             return await deny(interaction, "Không còn ai khác để bốc 😅")
@@ -197,19 +200,20 @@ class Extras(commands.Cog):
         app_commands.Choice(name="Xem danh sách", value="xem"), app_commands.Choice(name="Thêm việc", value="them"),
         app_commands.Choice(name="Đánh dấu xong / bỏ dấu", value="xong"), app_commands.Choice(name="Xóa một việc", value="xoa"),
         app_commands.Choice(name="Dọn các việc đã xong", value="don")])
+    @app_commands.rename(hanh_dong="action", noi_dung="content", so="number")
     async def todo(self, interaction: discord.Interaction, hanh_dong: app_commands.Choice[str],
                    noi_dung: app_commands.Range[str, 1, 150] = None, so: app_commands.Range[int, 1, 25] = None):
         uid, act = interaction.user.id, hanh_dong.value
         items = await self._todo_get(uid)
         if act == "them":
             if not noi_dung:
-                return await deny(interaction, "Nhập `noi_dung` việc cần thêm nhé.")
+                return await deny(interaction, "Nhập `content` việc cần thêm nhé.")
             if len(items) >= TODO_MAX:
                 return await deny(interaction, f"Tối đa {TODO_MAX} việc. Hãy dọn bớt bằng `/todo don`.")
             items.append({"t": noi_dung, "d": False})
         elif act in ("xong", "xoa"):
             if so is None or so > len(items):
-                return await deny(interaction, "Nhập `so` là số thứ tự có trong danh sách (xem bằng `/todo xem`).")
+                return await deny(interaction, "Nhập `number` là số thứ tự có trong danh sách (xem bằng `/todo xem`).")
             if act == "xong":
                 items[so - 1]["d"] = not items[so - 1]["d"]
             else:
@@ -259,9 +263,10 @@ class Extras(commands.Cog):
                                         .set_image(url=full.banner.url))
 
     # ---------------- AI giải trí ----------------
-    @app_commands.command(name="truyencuoi", description="AI kể một chuyện cười (có thể chọn chủ đề).")
+    @app_commands.command(name="joke", description="AI kể một chuyện cười (có thể chọn chủ đề).")
     @app_commands.describe(chu_de="Chủ đề (vd: sinh viên, mèo, công sở)")
     @app_commands.checks.cooldown(1, 10.0, key=lambda i: i.user.id)
+    @app_commands.rename(chu_de="topic")
     async def truyencuoi(self, interaction: discord.Interaction, chu_de: app_commands.Range[str, 2, 60] = "tùy ý"):
         await interaction.response.defer()
         try:
@@ -271,10 +276,11 @@ class Extras(commands.Cog):
             return await interaction.followup.send(ai_client.friendly_error(e))
         await interaction.followup.send(f"😂 **{chu_de.capitalize()}**\n{text}"[:2000])
 
-    @app_commands.command(name="tuvi", description="Xem tử vi vui hôm nay theo cung hoàng đạo (chỉ để giải trí).")
+    @app_commands.command(name="horoscope", description="Xem tử vi vui hôm nay theo cung hoàng đạo (chỉ để giải trí).")
     @app_commands.describe(cung="Cung hoàng đạo của bạn")
     @app_commands.choices(cung=[app_commands.Choice(name=z, value=z) for z in ZODIAC])
     @app_commands.checks.cooldown(1, 15.0, key=lambda i: i.user.id)
+    @app_commands.rename(cung="sign")
     async def tuvi(self, interaction: discord.Interaction, cung: app_commands.Choice[str]):
         await interaction.response.defer()
         today = time.strftime("%d/%m/%Y", time.gmtime(time.time() + 7 * 3600))

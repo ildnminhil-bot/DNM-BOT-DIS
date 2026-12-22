@@ -68,6 +68,7 @@ class Reminders(commands.Cog):
         noi_dung="Noi dung can nhac",
         dm="True = nhan qua tin nhan rieng",
     )
+    @app_commands.rename(thoi_gian="time", noi_dung="content")
     async def remind(self, interaction: discord.Interaction, thoi_gian: str, noi_dung: str, dm: bool = False):
         seconds = self.parse_time(thoi_gian)
         if seconds is None or seconds <= 0 or seconds > 30 * 24 * 3600:

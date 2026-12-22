@@ -348,6 +348,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Người bị cảnh cáo", ly_do="Lý do")
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.guild_only()
+    @app_commands.rename(ly_do="reason")
     async def warn(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ"):
         if not has_perm(interaction.user, "moderate_members"):
             return await deny(interaction, "Bạn không có quyền cảnh cáo người khác 😑")
@@ -406,6 +407,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Người bị mute", phut="Số phút (mặc định 10, tối đa 40320 = 28 ngày)", ly_do="Lý do")
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.guild_only()
+    @app_commands.rename(phut="minutes", ly_do="reason")
     async def mute(self, interaction: discord.Interaction, user: discord.Member, phut: int = 10, ly_do: str = "Không rõ"):
         if not has_perm(interaction.user, "moderate_members"):
             return await deny(interaction, "Bạn không có quyền mute ai hết 😑")
@@ -440,6 +442,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Người bị kick", ly_do="Lý do")
     @app_commands.default_permissions(kick_members=True)
     @app_commands.guild_only()
+    @app_commands.rename(ly_do="reason")
     async def kick(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ"):
         if not has_perm(interaction.user, "kick_members"):
             return await deny(interaction, "Bạn không có quyền kick 😑")
@@ -463,6 +466,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Người bị ban", ly_do="Lý do", xoa_tin_nhan_ngay="Xóa tin nhắn của họ trong bao nhiêu ngày (0-7)")
     @app_commands.default_permissions(ban_members=True)
     @app_commands.guild_only()
+    @app_commands.rename(ly_do="reason", xoa_tin_nhan_ngay="delete_days")
     async def ban(self, interaction: discord.Interaction, user: discord.Member, ly_do: str = "Không rõ",
                   xoa_tin_nhan_ngay: int = 0):
         if not has_perm(interaction.user, "ban_members"):
@@ -509,6 +513,7 @@ class Moderation(commands.Cog):
                            chi_bot="Chỉ xóa tin của bot", chua_tu="Chỉ xóa tin có chứa từ này")
     @app_commands.default_permissions(manage_messages=True)
     @app_commands.guild_only()
+    @app_commands.rename(so_luong="amount", chi_bot="bots_only", chua_tu="contains")
     async def purge(self, interaction: discord.Interaction, so_luong: int, user: discord.Member = None,
                     chi_bot: bool = False, chua_tu: str = None):
         if not has_perm(interaction.user, "manage_messages"):
@@ -541,6 +546,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(giay="Số giây giữa 2 tin (0 = tắt, tối đa 21600)")
     @app_commands.default_permissions(manage_channels=True)
     @app_commands.guild_only()
+    @app_commands.rename(giay="seconds")
     async def slowmode(self, interaction: discord.Interaction, giay: int):
         if not has_perm(interaction.user, "manage_channels"):
             return await deny(interaction)
@@ -556,6 +562,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Người nhận", noi_dung="Nội dung tin nhắn")
     @app_commands.default_permissions(manage_messages=True)
     @app_commands.guild_only()
+    @app_commands.rename(noi_dung="content")
     async def dm(self, interaction: discord.Interaction, user: discord.Member, noi_dung: str):
         if not has_perm(interaction.user, "manage_messages"):
             return await deny(interaction, "Lệnh này dành cho admin/mod thôi nhé 😉")
@@ -572,6 +579,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(kenh="Kênh nhận nhật ký")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.rename(kenh="channel")
     async def setmodlog(self, interaction: discord.Interaction, kenh: discord.TextChannel):
         if not has_perm(interaction.user, "manage_guild"):
             return await deny(interaction, "Cần quyền quản lý server 🙅")
@@ -579,10 +587,11 @@ class Moderation(commands.Cog):
         helpers.invalidate_channel_cache(interaction.guild.id, "modlog")
         await respond(interaction, f"📋 Mod log sẽ được gửi vào {kenh.mention}.")
 
-    @app_commands.command(name="baocao", description="Báo cáo 1 thành viên vi phạm cho ban quản trị (ẩn danh với người bị báo).")
+    @app_commands.command(name="report", description="Báo cáo 1 thành viên vi phạm cho ban quản trị (ẩn danh với người bị báo).")
     @app_commands.describe(user="Người vi phạm", ly_do="Chuyện gì đã xảy ra?")
     @app_commands.checks.cooldown(1, 60.0, key=lambda i: i.user.id)
     @app_commands.guild_only()
+    @app_commands.rename(ly_do="reason")
     async def baocao(self, interaction: discord.Interaction, user: discord.Member, ly_do: str):
         channel = await helpers.resolve_channel(interaction.guild, "modlog")
         if channel is None:
@@ -604,6 +613,7 @@ class Moderation(commands.Cog):
     @app_commands.choices(tinh_nang=[app_commands.Choice(name=v, value=k) for k, v in FEATURE_LABELS.items()])
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.rename(tinh_nang="feature", bat="enabled")
     async def automod(self, interaction: discord.Interaction, tinh_nang: app_commands.Choice[str] = None, bat: bool = None):
         if not has_perm(interaction.user, "manage_guild"):
             return await deny(interaction, "Cần quyền quản lý server 🙅")
@@ -612,10 +622,10 @@ class Moderation(commands.Cog):
         cfg = await self.get_cfg(interaction.guild.id)
         lines = [f"{'🟢' if cfg[k] else '🔴'} **{label}**" for k, label in FEATURE_LABELS.items()]
         embed = discord.Embed(title="🛡️ Cấu hình AutoMod", description="\n".join(lines), color=discord.Color.blurple())
-        embed.set_footer(text="Đổi: /automod tinh_nang:<chọn> bat:True/False · Thêm từ cấm riêng: /tucam")
+        embed.set_footer(text="Đổi: /automod feature:<chọn> enabled:True/False · Thêm từ cấm riêng: /badwords")
         await respond(interaction, embed=embed)
 
-    @app_commands.command(name="tucam", description="Quản lý danh sách từ cấm riêng của server.")
+    @app_commands.command(name="badwords", description="Quản lý danh sách từ cấm riêng của server.")
     @app_commands.describe(hanh_dong="Việc cần làm", tu="Từ / cụm từ (không cần khi xem)")
     @app_commands.choices(hanh_dong=[
         app_commands.Choice(name="Thêm từ cấm", value="them"),
@@ -624,6 +634,7 @@ class Moderation(commands.Cog):
     ])
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.rename(hanh_dong="action", tu="word")
     async def tucam(self, interaction: discord.Interaction, hanh_dong: app_commands.Choice[str], tu: str = None):
         if not has_perm(interaction.user, "manage_guild"):
             return await deny(interaction, "Cần quyền quản lý server 🙅")
@@ -635,7 +646,7 @@ class Moderation(commands.Cog):
             return await respond(interaction, f"📕 **Từ cấm riêng của server:**\n{body}", ephemeral=True)
         word = normalize(tu or "")
         if not word or len(word) > 40:
-            return await deny(interaction, "Cần nhập `tu` (tối đa 40 ký tự).")
+            return await deny(interaction, "Cần nhập `word` (tối đa 40 ký tự).")
         if action == "them":
             if word in words:
                 return await respond(interaction, "Từ này đã có trong danh sách rồi.", ephemeral=True)

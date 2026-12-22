@@ -30,38 +30,42 @@ def _help_pages(show_owner: bool) -> dict:
             "`/mute` `/unmute` `/kick` `/ban` `/unban` `/banlist`\n"
             "`/purge` — xóa hàng loạt (lọc theo người / bot / từ khóa)\n"
             "`/slowmode` `/lock` `/unlock` — kiểm soát kênh\n"
-            "`/nick` `/giaorole` `/thurole` — biệt danh & role\n"
-            "`/dm` — nhắn riêng cho thành viên · `/baocao` — ai cũng báo cáo được\n"
+            "`/nick` `/giverole` `/takerole` — biệt danh & role\n"
+            "`/dm` — nhắn riêng cho thành viên · `/report` — ai cũng báo cáo được\n"
             "`/automod` — bật/tắt lọc chửi, chặn link mời, chống spam, chặn tag hàng loạt\n"
-            "`/tucam` — từ cấm riêng của server\n"
+            "`/badwords` — từ cấm riêng của server\n"
             "`/setmodlog` — kênh nhật ký mod · `/serverconfig` — xem tổng quan cấu hình")),
         "chan": ("📍 Kênh chức năng & Nối từ", (
-            "`/setkenh` `/xoakenh` — gán kênh cho thông báo / nhận role / nối từ / mod log / chào mừng...\n"
-            "`/role_them` `/role_xoa` `/role_panel` — bảng tự nhận role bằng nút bấm\n\n"
+            "`/setchannel` `/removechannel` — gán kênh cho thông báo / nhận role / nối từ / mod log / chào mừng...\n"
+            "`/role_add` `/role_remove` `/role_panel` — bảng tự nhận role bằng nút bấm\n\n"
             "**Nối từ** — gõ 1 từ **2 tiếng CÓ NGHĨA** trong kênh nối-từ, tiếng đầu phải trùng tiếng cuối từ trước. "
             "Bot kiểm tra nghĩa rồi chấm điểm.\n"
-            "`/noitu trangthai` `/noitu bxh` `/noitu goiy` `/noitu kiemtra`\n"
-            "`/noitu reset` `/noitu tudien` — dành cho mod\n\n"
+            "`/wordchain status` `/wordchain leaderboard` `/wordchain hint` `/wordchain check`\n"
+            "`/wordchain reset` `/wordchain dictionary` — dành cho mod\n\n"
             "*Thông báo của chủ bot được đăng bằng cách nhắn riêng cho bot.*")),
         "welcome": ("👋 Chào mừng & Level", (
-            "`/welcome_set` `/goodbye_set` `/welcome_tat` `/welcome_test` — lời chào / tạm biệt\n"
-            "`/autorole` `/autorole_tat` — role tự cấp cho thành viên mới\n\n"
+            "`/welcome_set` `/goodbye_set` `/welcome_off` `/welcome_test` — lời chào / tạm biệt\n`/welcome_style` — thêm **ảnh GIF**, tiêu đề, màu, DM, tự xóa...\n"
+            "`/autorole` `/autorole_off` — role tự cấp cho thành viên mới\n\n"
             "**Level:** chat để nhận XP.\n"
             "`/rank` `/topxp` — xem cấp & bảng xếp hạng\n"
-            "`/level_thuong` `/level_thuong_xoa` `/level_cauhinh` `/xp_dat` — dành cho admin")),
+            "`/level_reward` `/level_reward_remove` `/level_config` `/setlevel` — dành cho admin")),
+        "funmore": ("🎲 Trò vui thêm", (
+            "`/fun truth` `/fun dare` `/fun wouldyourather` — thật hay thách, chọn A/B\n"
+            "`/fun fortune` `/fun slots` `/fun reverse`\n"
+            "`/fun hug` `/fun pat` `/fun highfive` `/fun slap` — tương tác với bạn bè")),
         "public": ("🌐 Bot & Hỗ trợ", (
             "`/setup` — cài đặt nhanh (tự tạo kênh thông-báo, nối-từ, mod-log)\n"
-            "`/hotro` — mã mời server hỗ trợ · `/invite` — mời bot · `/about` — giới thiệu\n"
+            "`/support` — mã mời server hỗ trợ · `/invite` — mời bot · `/about` — giới thiệu\n"
             "`/feedback` — gửi góp ý / báo lỗi cho chủ bot · `/changelog` — có gì mới\n"
-            "`/privacy` — bot lưu gì · `/xoadulieu` — xóa toàn bộ dữ liệu server (admin)")),
+            "`/privacy` — bot lưu gì · `/deletedata` — xóa toàn bộ dữ liệu server (admin)")),
         "extra": ("🎁 Giveaway & Tiện ích", (
-            "`/giveaway tao` `/giveaway ketthuc` `/giveaway chonlai` — giveaway bấm nút (admin)\n"
+            "`/giveaway create` `/giveaway end` `/giveaway reroll` — giveaway bấm nút (admin)\n"
             "`/todo` — việc cần làm riêng của bạn\n"
             "`/servericon` `/emoji` `/banner`\n"
-            "`/truyencuoi` — AI kể chuyện cười · `/tuvi` — tử vi vui")),
+            "`/joke` — AI kể chuyện cười · `/horoscope` — tử vi vui")),
         "aitool": ("🧠 AI & Tiện ích", (
-            "`/hoi` — hỏi AI một câu · `/dich` — dịch · `/tomtat` — tóm tắt\n"
-            "`/vietlai` — viết lại theo phong cách · `/giaithich` — giải thích dễ hiểu\n"
+            "`/ask` — hỏi AI một câu · `/translate` — dịch · `/summarize` — tóm tắt\n"
+            "`/rewrite` — viết lại theo phong cách · `/explain` — giải thích dễ hiểu\n"
             "`/calc` — máy tính · `/timestamp` — mốc giờ Discord · `/random` — số ngẫu nhiên\n"
             "`/aistatus` — admin xem tình trạng AI")),
         "remind": ("⏰ Nhắc nhở", (
@@ -75,7 +79,7 @@ def _help_pages(show_owner: bool) -> dict:
             "`/rate` — bot chấm điểm mọi thứ · `/ship` — đo độ hợp nhau\n"
             "`/poll` — tạo bình chọn nhanh · `/say` — bot nói thay (mod)")),
         "info": ("ℹ️ Thông tin", (
-            "`/ping` `/stats` `/about` `/hotro`\n"
+            "`/ping` `/stats` `/about` `/support`\n"
             "`/serverinfo` `/userinfo` `/avatar` `/roleinfo` `/channelinfo`")),
     }
     if show_owner:
@@ -173,6 +177,7 @@ class Utility(commands.Cog):
     @app_commands.command(name="afk", description="Báo bận: ai tag bạn bot sẽ trả lời hộ.")
     @app_commands.describe(ly_do="Lý do bận")
     @app_commands.guild_only()
+    @app_commands.rename(ly_do="reason")
     async def afk_cmd(self, interaction: discord.Interaction, ly_do: str = "Đang bận chút xíu"):
         info = {"reason": ly_do[:150], "since": time.time()}
         self.afk[(interaction.guild_id, interaction.user.id)] = info
@@ -260,6 +265,7 @@ class Utility(commands.Cog):
 
     @app_commands.command(name="channelinfo", description="Thông tin 1 kênh chữ.")
     @app_commands.guild_only()
+    @app_commands.rename(kenh="channel")
     async def channelinfo(self, interaction: discord.Interaction, kenh: discord.TextChannel = None):
         ch = kenh or interaction.channel
         embed = discord.Embed(title=f"#{ch.name}", description=getattr(ch, "topic", None) or "Không có mô tả", color=discord.Color.teal())

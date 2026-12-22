@@ -1,6 +1,6 @@
 """
 Cog Levels: hệ thống XP / cấp độ. Mỗi tin nhắn (cách nhau ít nhất 60 giây) được cộng 15-25 XP.
-Lên cấp thì bot chúc mừng; admin có thể đặt role thưởng cho từng cấp (/level_thuong).
+Lên cấp thì bot chúc mừng; admin có thể đặt role thưởng cho từng cấp (/level_reward).
 Dữ liệu nằm trong SQLite nên không mất khi bot restart.
 """
 import json
@@ -144,9 +144,10 @@ class Levels(commands.Cog):
         embed = discord.Embed(title="🏆 Bảng xếp hạng cấp độ", description="\n".join(lines), color=discord.Color.gold())
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="level_thuong", description="Đặt role thưởng khi thành viên đạt 1 cấp.")
+    @app_commands.command(name="level_reward", description="Đặt role thưởng khi thành viên đạt 1 cấp.")
     @app_commands.describe(cap="Cấp cần đạt", role="Role được thưởng")
     @app_commands.guild_only()
+    @app_commands.rename(cap="level")
     async def level_thuong(self, interaction: discord.Interaction, cap: int, role: discord.Role):
         if not has_perm(interaction.user, "manage_roles"):
             await interaction.response.send_message("Cần quyền Manage Roles 🙅", ephemeral=True)
@@ -164,14 +165,15 @@ class Levels(commands.Cog):
         await interaction.response.send_message(f"✅ Đạt cấp **{cap}** sẽ nhận role **{role.name}**.",
                                                 allowed_mentions=discord.AllowedMentions.none())
 
-    @app_commands.command(name="level_thuong_xoa", description="Xóa role thưởng của 1 cấp (hoặc xem danh sách nếu bỏ trống).")
+    @app_commands.command(name="level_reward_remove", description="Xóa role thưởng của 1 cấp (hoặc xem danh sách nếu bỏ trống).")
     @app_commands.describe(cap="Cấp cần xóa thưởng")
     @app_commands.guild_only()
+    @app_commands.rename(cap="level")
     async def level_thuong_xoa(self, interaction: discord.Interaction, cap: int = None):
         if cap is None:
             rewards = await db.list_level_rewards(interaction.guild_id)
             if not rewards:
-                await interaction.response.send_message("Chưa có phần thưởng level nào. Thêm bằng `/level_thuong`.", ephemeral=True)
+                await interaction.response.send_message("Chưa có phần thưởng level nào. Thêm bằng `/level_reward`.", ephemeral=True)
                 return
             lines = [f"Cấp **{r['level']}** → <@&{r['role_id']}>" for r in rewards]
             await interaction.response.send_message("🏷️ **Thưởng level:**\n" + "\n".join(lines), ephemeral=True,
@@ -183,13 +185,14 @@ class Levels(commands.Cog):
         removed = await db.remove_level_reward(interaction.guild_id, cap)
         await interaction.response.send_message("🗑️ Đã xóa." if removed else "Cấp này chưa có thưởng.", ephemeral=True)
 
-    @app_commands.command(name="level_cauhinh", description="Bật/tắt hệ thống level hoặc thông báo lên cấp.")
+    @app_commands.command(name="level_config", description="Bật/tắt hệ thống level hoặc thông báo lên cấp.")
     @app_commands.describe(muc="Mục cần đổi", trang_thai="Bật hay tắt")
     @app_commands.choices(
         muc=[app_commands.Choice(name="Hệ thống level", value="enabled"), app_commands.Choice(name="Thông báo lên cấp", value="announce")],
         trang_thai=[app_commands.Choice(name="Bật", value="on"), app_commands.Choice(name="Tắt", value="off")],
     )
     @app_commands.guild_only()
+    @app_commands.rename(muc="setting", trang_thai="enabled")
     async def level_cauhinh(self, interaction: discord.Interaction, muc: app_commands.Choice[str],
                             trang_thai: app_commands.Choice[str]):
         if not has_perm(interaction.user, "manage_guild"):
@@ -200,9 +203,10 @@ class Levels(commands.Cog):
         await db.set_kv(interaction.guild_id, "levels", json.dumps(cfg))
         await interaction.response.send_message(f"✅ **{muc.name}**: {'🟢 bật' if cfg[muc.value] else '🔴 tắt'}.")
 
-    @app_commands.command(name="xp_dat", description="Admin: đặt cấp cho thành viên, hoặc reset XP.")
+    @app_commands.command(name="setlevel", description="Admin: đặt cấp cho thành viên, hoặc reset XP.")
     @app_commands.describe(user="Thành viên", cap="Cấp muốn đặt (0 = reset về trắng)")
     @app_commands.guild_only()
+    @app_commands.rename(cap="level")
     async def xp_dat(self, interaction: discord.Interaction, user: discord.Member, cap: int):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)

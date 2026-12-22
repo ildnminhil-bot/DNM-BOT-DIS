@@ -104,7 +104,7 @@ class GeminiBot(commands.Bot):
         """Báo lỗi lệnh slash thân thiện thay vì để người dùng thấy 'ứng dụng không phản hồi'."""
         original = getattr(error, "original", error)
         if isinstance(error, app_commands.CheckFailure) and str(error) == "blacklisted":
-            msg = "🚫 Bạn (hoặc server này) đã bị chặn sử dụng bot. Nếu nghĩ đây là nhầm lẫn, dùng `/hotro` để khiếu nại."
+            msg = "🚫 Bạn (hoặc server này) đã bị chặn sử dụng bot. Nếu nghĩ đây là nhầm lẫn, dùng `/support` để khiếu nại."
         elif isinstance(error, app_commands.CommandOnCooldown):
             msg = f"⏳ Từ từ thôi, thử lại sau **{error.retry_after:.0f}s** nhé."
         elif isinstance(error, app_commands.NoPrivateMessage):

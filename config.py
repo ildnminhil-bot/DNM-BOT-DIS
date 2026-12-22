@@ -96,9 +96,9 @@ BACKUP_INTERVAL_HOURS = float(os.getenv("BACKUP_INTERVAL_HOURS", "24"))
 BACKUP_MAX_BYTES = 9 * 1024 * 1024  # Discord giới hạn ~10MB/file
 
 # ---------- Kênh theo chức năng ----------
-# Bot tự tìm kênh theo TÊN bên dưới nếu admin chưa dùng lệnh /setkenh để chỉ
+# Bot tự tìm kênh theo TÊN bên dưới nếu admin chưa dùng lệnh /setchannel để chỉ
 # định thủ công. "key" dùng nội bộ (channel_config.key trong DB) và cũng là
-# giá trị lựa chọn trong lệnh /setkenh.
+# giá trị lựa chọn trong lệnh /setchannel.
 CHANNEL_KEYS = ("announce", "selfrole", "wordchain", "modlog", "welcome", "goodbye")
 CHANNEL_KEY_LABELS = {
     "announce": "Thông báo",
@@ -109,7 +109,7 @@ CHANNEL_KEY_LABELS = {
     "goodbye": "Tạm biệt thành viên rời đi",
 }
 # Tên kênh mặc định bot sẽ tự dò (không dấu/có dấu đều được liệt kê), theo
-# thứ tự ưu tiên. Dùng khi guild đó chưa cấu hình bằng /setkenh.
+# thứ tự ưu tiên. Dùng khi guild đó chưa cấu hình bằng /setchannel.
 DEFAULT_CHANNEL_NAMES = {
     "announce": ("thông-báo", "thong-bao", "announcements", "announcement"),
     "selfrole": ("nhận-role", "nhan-role", "roles", "self-role"),

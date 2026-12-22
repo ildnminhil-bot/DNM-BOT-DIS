@@ -1,6 +1,6 @@
 """
 Cog AI Tools (v7.1): các lệnh AI dùng một lần (không nhớ hội thoại) + vài tiện ích nhỏ.
-AI: /hoi /dich /tomtat /vietlai /giaithich /aistatus
+AI: /ask /translate /summarize /rewrite /explain /aistatus
 Tiện ích: /calc /timestamp /random
 Mọi lỗi AI đều được đổi sang câu tiếng Việt dễ hiểu (ai_client.friendly_error).
 """
@@ -121,16 +121,18 @@ class AITools(commands.Cog):
             await interaction.followup.send(extra)
 
     # ---------------- AI ----------------
-    @app_commands.command(name="hoi", description="Hỏi AI một câu (không lưu hội thoại).")
+    @app_commands.command(name="ask", description="Hỏi AI một câu (không lưu hội thoại).")
     @app_commands.describe(cau_hoi="Câu bạn muốn hỏi")
     @app_commands.checks.cooldown(1, 8.0, key=lambda i: i.user.id)
+    @app_commands.rename(cau_hoi="question")
     async def hoi(self, interaction: discord.Interaction, cau_hoi: app_commands.Range[str, 2, 1500]):
         await self._run(interaction, BASE_SYSTEM, cau_hoi, "🤖 Trả lời", max_tokens=1500)
 
-    @app_commands.command(name="dich", description="Dịch văn bản sang ngôn ngữ khác.")
+    @app_commands.command(name="translate", description="Dịch văn bản sang ngôn ngữ khác.")
     @app_commands.describe(van_ban="Nội dung cần dịch", sang="Dịch sang ngôn ngữ nào")
     @app_commands.choices(sang=[app_commands.Choice(name=v.capitalize(), value=k) for k, v in LANGS.items()])
     @app_commands.checks.cooldown(1, 8.0, key=lambda i: i.user.id)
+    @app_commands.rename(van_ban="text", sang="to")
     async def dich(self, interaction: discord.Interaction, van_ban: app_commands.Range[str, 1, 1500],
                    sang: app_commands.Choice[str] = None):
         lang = LANGS[sang.value] if sang else LANGS["vi"]
@@ -138,21 +140,23 @@ class AITools(commands.Cog):
                   "Chỉ trả về bản dịch, không giải thích, không thêm lời dẫn.")
         await self._run(interaction, system, van_ban, f"🌐 Dịch sang {lang}", max_tokens=1500, temperature=0.2)
 
-    @app_commands.command(name="tomtat", description="Tóm tắt một đoạn văn dài.")
+    @app_commands.command(name="summarize", description="Tóm tắt một đoạn văn dài.")
     @app_commands.describe(van_ban="Đoạn cần tóm tắt")
     @app_commands.checks.cooldown(1, 10.0, key=lambda i: i.user.id)
+    @app_commands.rename(van_ban="text")
     async def tomtat(self, interaction: discord.Interaction, van_ban: app_commands.Range[str, 50, 4000]):
         system = ("Tóm tắt đoạn văn người dùng gửi bằng tiếng Việt: 1 câu chốt ý chính, rồi 3-5 gạch đầu dòng ý quan trọng. "
                   "Không thêm thông tin ngoài đoạn văn.")
         await self._run(interaction, system, van_ban, "📝 Tóm tắt", max_tokens=800, temperature=0.3)
 
-    @app_commands.command(name="vietlai", description="Viết lại câu/đoạn văn theo phong cách bạn chọn.")
+    @app_commands.command(name="rewrite", description="Viết lại câu/đoạn văn theo phong cách bạn chọn.")
     @app_commands.describe(van_ban="Nội dung cần viết lại", phong_cach="Phong cách mong muốn")
     @app_commands.choices(phong_cach=[
         app_commands.Choice(name="Lịch sự", value="lichsu"), app_commands.Choice(name="Thân thiện", value="thanthien"),
         app_commands.Choice(name="Ngắn gọn", value="ngangon"), app_commands.Choice(name="Hài hước", value="hai"),
         app_commands.Choice(name="Chuyên nghiệp", value="chuyennghiep")])
     @app_commands.checks.cooldown(1, 8.0, key=lambda i: i.user.id)
+    @app_commands.rename(van_ban="text", phong_cach="style")
     async def vietlai(self, interaction: discord.Interaction, van_ban: app_commands.Range[str, 2, 1500],
                       phong_cach: app_commands.Choice[str] = None):
         style = STYLES[phong_cach.value] if phong_cach else STYLES["lichsu"]
@@ -160,9 +164,10 @@ class AITools(commands.Cog):
                   "Chỉ trả về bản viết lại.")
         await self._run(interaction, system, van_ban, "✍️ Bản viết lại", max_tokens=1200, temperature=0.8)
 
-    @app_commands.command(name="giaithich", description="Nhờ AI giải thích một khái niệm thật dễ hiểu.")
+    @app_commands.command(name="explain", description="Nhờ AI giải thích một khái niệm thật dễ hiểu.")
     @app_commands.describe(chu_de="Khái niệm cần giải thích (vd: lạm phát, blockchain)")
     @app_commands.checks.cooldown(1, 8.0, key=lambda i: i.user.id)
+    @app_commands.rename(chu_de="topic")
     async def giaithich(self, interaction: discord.Interaction, chu_de: app_commands.Range[str, 2, 300]):
         system = ("Giải thích khái niệm người dùng hỏi bằng tiếng Việt cho người mới bắt đầu: 1-2 câu định nghĩa, "
                   "một ví dụ đời thường, và 1 lưu ý hay gặp nhầm. Tối đa khoảng 150 chữ.")
@@ -188,6 +193,7 @@ class AITools(commands.Cog):
     # ---------------- Tiện ích ----------------
     @app_commands.command(name="calc", description="Máy tính: + - * / // % ^ và dấu ngoặc.")
     @app_commands.describe(bieu_thuc="Ví dụ: (12+8)*3/4 hoặc 2^10")
+    @app_commands.rename(bieu_thuc="expression")
     async def calc(self, interaction: discord.Interaction, bieu_thuc: app_commands.Range[str, 1, 100]):
         try:
             result = fmt_number(safe_calc(bieu_thuc))
@@ -197,6 +203,7 @@ class AITools(commands.Cog):
 
     @app_commands.command(name="timestamp", description="Tạo mốc giờ Discord tự đổi theo múi giờ người xem (giờ VN).")
     @app_commands.describe(ngay="dd/mm/yyyy hoặc dd/mm (bỏ trống = hôm nay)", gio="HH:MM (bỏ trống = bây giờ)")
+    @app_commands.rename(ngay="date", gio="time")
     async def timestamp(self, interaction: discord.Interaction, ngay: str = "", gio: str = ""):
         try:
             when = parse_vn_datetime(ngay, gio)
@@ -210,6 +217,7 @@ class AITools(commands.Cog):
 
     @app_commands.command(name="random", description="Bốc một số ngẫu nhiên trong khoảng.")
     @app_commands.describe(tu="Từ số (mặc định 1)", den="Đến số (mặc định 100)")
+    @app_commands.rename(tu="min", den="max")
     async def random_number(self, interaction: discord.Interaction, tu: int = 1, den: int = 100):
         if tu > den:
             tu, den = den, tu
