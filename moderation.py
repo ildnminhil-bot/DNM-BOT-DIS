@@ -535,7 +535,8 @@ class Moderation(commands.Cog):
 
         await interaction.response.defer(ephemeral=True)
         try:
-            deleted = await interaction.channel.purge(limit=so_luong, check=check)
+            deleted = await interaction.channel.purge(limit=so_luong, check=check,
+                                                      before=getattr(interaction, "purge_before", None))
         except discord.Forbidden:
             return await interaction.followup.send("Mình thiếu quyền Manage Messages / Read History ở kênh này.")
         await self.log_action(interaction.guild, "🧹 Dọn tin nhắn", discord.Color.blue(), interaction.channel.mention,

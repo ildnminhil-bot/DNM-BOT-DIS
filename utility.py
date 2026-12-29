@@ -82,6 +82,12 @@ def _help_pages(show_owner: bool) -> dict:
             "`/ping` `/stats` `/about` `/support`\n"
             "`/serverinfo` `/userinfo` `/avatar` `/roleinfo` `/channelinfo`")),
     }
+    pages["words"] = ("🗣️ Gọi lệnh bằng lời", (
+        "Gõ `@bot !` + việc muốn làm, **không cần nhớ tên lệnh**. Bot hỏi lại, bạn bấm ✅ mới chạy.\n\n"
+        "`@bot !xem avatar của @An`\n"
+        "`@bot !nhắc mình uống nước sau 10 phút`\n"
+        "`@bot !cấm chat @Nam 30 phút vì spam`\n\n"
+        "Quyền giống hệt lệnh `/`. Không phải yêu cầu dùng lệnh thì bot trả lời như chat thường."))
     if show_owner:
         pages["owner"] = ("👑 Chủ bot", (
             "Nhắn **riêng (DM)** cho bot:\n"

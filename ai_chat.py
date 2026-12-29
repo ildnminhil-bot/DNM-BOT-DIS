@@ -15,6 +15,7 @@ import ai_client
 import config
 import db
 import helpers
+import textcmd
 
 
 def image_parts_too_big(parts) -> bool:
@@ -220,10 +221,15 @@ class AIChat(commands.Cog):
                 return
         is_mentioned = self.bot.user in message.mentions
         in_active = message.channel.id in self.active_channels
-        if not (is_dm or is_mentioned or in_active):
+        user_text = self.strip_mention(message.content)
+        # "@bot !..." = gọi lệnh bằng lời. Cũng nhận khi người dùng tag nhầm role riêng của bot.
+        role = getattr(message.guild, "self_role", None) if message.guild else None
+        role_tagged = role is not None and role in message.role_mentions
+        cmd_text = user_text.replace(f"<@&{role.id}>", "").strip() if role_tagged else user_text
+        wants_command = (is_dm or is_mentioned or role_tagged) and cmd_text.startswith(textcmd.MARK)
+        if not (is_dm or is_mentioned or in_active or wants_command):
             return
 
-        user_text = self.strip_mention(message.content)
         if not user_text and not message.attachments:
             await helpers.safe_react(message, "👀")
             return
@@ -236,6 +242,12 @@ class AIChat(commands.Cog):
         self._last_ask[message.author.id] = now
         if len(self._last_ask) > 2000:
             self._last_ask = {k: v for k, v in self._last_ask.items() if now - v < 60}
+
+        if wants_command:
+            request = cmd_text[len(textcmd.MARK):].strip()
+            if await textcmd.handle(self.bot, message, request):
+                return
+            user_text = request   # không phải lệnh -> trò chuyện bình thường
 
         react_task = asyncio.create_task(helpers.safe_react(message, "⏳"))
 
