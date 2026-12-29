@@ -879,5 +879,275 @@ except Exception as e:  # noqa: BLE001
     import traceback; traceback.print_exc()
     check("phần tên lệnh tiếng Anh", False, repr(e))
 
+print("== 18. Gọi lệnh bằng lời (@bot !) ==")
+try:
+    import asyncio as _a18, json as _j18
+    from types import SimpleNamespace as N18
+    import textcmd
+    bot = main.bot
+    bot.user = N18(id=999)
+    async def _tree_ok(i): return True
+    errors = []
+    async def _on_err(i, e): errors.append(e)
+    old_check, old_err = getattr(bot.tree, "interaction_check"), bot.tree.on_error
+    bot.tree.interaction_check, bot.tree.on_error = _tree_ok, _on_err
+    cat = textcmd.build_catalog(bot)
+    text = textcmd.describe_catalog(cat)
+    check("danh mục có đủ lệnh (kể cả lệnh con)", len(cat) >= 100 and "ban" in cat and "fun hug" in cat and "wordchain hint" in cat, str(len(cat)))
+    check("danh mục ghi tên tham số tiếng Anh", "reason:string" in text and "amount*:integer" in text)
+
+    ask_calls = []
+    answer = {"v": "{}"}
+    async def _ask(system, user, **kw):
+        ask_calls.append(user); return answer["v"]
+    old_ask = ai_client.ask
+    ai_client.ask = _ask
+
+    def perms(**kw):
+        base = dict(administrator=False, ban_members=False, manage_messages=False, use_application_commands=True)
+        base.update(kw); return N18(**base)
+
+    class Typing:
+        async def __aenter__(self): return None
+        async def __aexit__(self, *a): return False
+
+    nam = N18(id=111111111111111111, display_name="Nam", name="nam", global_name=None, mention="<@111111111111111111>")
+    nam2 = N18(id=222222222222222222, display_name="Namm", name="namm", global_name=None, mention="x")
+    boss = N18(id=1, display_name="Sếp", name="sep", global_name=None, mention="<@1>")
+    mine = {"p": perms(administrator=True)}
+    channel = N18(id=5, typing=lambda: Typing(), permissions_for=lambda u: mine["p"], mention="<#5>")
+    async def _fetch(uid): raise discord.NotFound("x")
+    guild = N18(id=7, members=[nam, nam2, boss], roles=[], text_channels=[channel], channels=[channel], name="S",
+                get_member=lambda i: {m.id: m for m in [nam, nam2, boss]}.get(i), fetch_member=_fetch, self_role=None)
+
+    def msg(author=boss, g=guild):
+        sent = []
+        class Sent:
+            async def edit(self, **kw): sent.append(("edit", kw))
+        async def reply(content, **kw):
+            sent.append((content, kw)); return Sent()
+        return N18(author=author, guild=g, channel=channel, mentions=[], reply=reply), sent
+
+    def click(user=boss):
+        out = []
+        done = {"v": False}
+        async def send(content=None, **kw): done["v"] = True; out.append(("send", content, kw))
+        async def defer(**kw): done["v"] = True; out.append(("defer", None, kw))
+        async def edit_message(**kw): done["v"] = True; out.append(("edit", None, kw))
+        async def follow(content=None, **kw): out.append(("follow", content, kw))
+        it = N18(user=user, guild=guild, guild_id=7, channel=channel, channel_id=5,
+                 response=N18(send_message=send, defer=defer, edit_message=edit_message, is_done=lambda: done["v"]),
+                 followup=N18(send=follow))
+        return it, out
+
+    async def _flow():
+        h = lambda m, t: textcmd.handle(bot, m, t)
+        m, sent = msg()
+        answer["v"] = '{"command": null}'
+        check("không phải lệnh -> trả về cho AI trò chuyện", await h(m, "hôm nay trời đẹp nhỉ") is False and not sent)
+        answer["v"] = "```json\n" + _j18.dumps({"command": "fun hug", "args": {"user": "<@111111111111111111>"}}) + "\n```"
+        m, sent = msg()
+        handled = await h(m, "ôm <@111111111111111111> cái")
+        view = sent[0][1].get("view")
+        check("hỏi xác nhận, chưa chạy ngay", handled and view is not None and "/fun hug" in sent[0][0] and "Nam" in sent[0][0])
+        it, out = click(user=nam)
+        await view._yes(it)
+        check("người khác bấm ✅ -> không chạy", len(out) == 1 and out[0][2].get("ephemeral") and not view.done)
+        it, out = click()
+        await view._yes(it)
+        check("bấm ✅ -> chạy lệnh thật", out and out[0][0] == "send" and "Nam" in out[0][1] and ("edit", {"view": None}) in sent and not errors, str((out, errors)))
+        it, out = click()
+        await view._yes(it)
+        check("bấm 2 lần -> chỉ chạy 1 lần", not out)
+
+        m, sent = msg(); await h(m, "ôm <@111111111111111111> cái"); view = sent[0][1]["view"]
+        it, out = click(); await view._no(it)
+        check("bấm ❌ -> hủy", out and out[0][0] == "edit" and "hủy" in out[0][2]["content"])
+        m, sent = msg(); await h(m, "ôm <@111111111111111111> cái"); view = sent[0][1]["view"]
+        await view.on_timeout()
+        check("hết giờ -> hủy, gỡ nút", any(s[0] == "edit" and s[1].get("view") is None for s in sent) and view.done)
+
+        answer["v"] = _j18.dumps({"command": "ban", "args": {"user": "<@111111111111111111>", "reason": "spam"}})
+        mine["p"] = perms()
+        m, sent = msg(); await h(m, "ban <@111111111111111111> vì spam")
+        check("không có quyền -> từ chối, không hiện nút", "không có quyền" in sent[0][0] and "view" not in sent[0][1])
+        mine["p"] = perms(ban_members=True)
+        m, sent = msg(); await h(m, "ban <@111111111111111111> vì spam"); view = sent[0][1]["view"]
+        mine["p"] = perms()
+        it, out = click(); await view._yes(it)
+        check("mất quyền trước khi bấm ✅ -> không chạy", out[0][2].get("ephemeral") and "quyền" in out[0][1])
+        mine["p"] = perms(administrator=True)
+
+        m, sent = msg(); await h(m, "ban thằng spam đi")
+        check("AI tự bịa ID -> bị chặn", "view" not in sent[0][1] and "@" in sent[0][0])
+        answer["v"] = _j18.dumps({"command": "ban", "args": {}})
+        m, sent = msg(); await h(m, "ban đi")
+        check("thiếu tham số bắt buộc -> báo thiếu", "thiếu `user`" in sent[0][0] and "view" not in sent[0][1])
+        answer["v"] = _j18.dumps({"command": "userinfo", "args": {"user": "Na"}})
+        m, sent = msg(); await h(m, "info của Na")
+        check("tên trùng nhiều người -> yêu cầu @", "nhiều người" in sent[0][0] and "view" not in sent[0][1])
+        answer["v"] = _j18.dumps({"command": "userinfo", "args": {"user": "Nam"}})
+        m, sent = msg(); await h(m, "info của Nam")
+        check("tên khớp chính xác -> nhận đúng người", "view" in sent[0][1] and "111111111111111111" in sent[0][0])
+        answer["v"] = _j18.dumps({"command": "purge", "args": {"amount": 500}})
+        m, sent = msg(); await h(m, "xoá 500 tin")
+        answer2 = sent[0][0]
+        answer["v"] = _j18.dumps({"command": "rps", "args": {"choice": "không-có"}})
+        m, sent = msg(); await h(m, "oẳn tù tì")
+        check("lựa chọn sai -> liệt kê lựa chọn", "chọn một trong" in sent[0][0], sent[0][0])
+
+        # /purge không xoá tin yêu cầu và tin xác nhận
+        seen = {}
+        async def _purge(limit, check, before=None): seen.update(limit=limit, before=before); return []
+        channel.purge = _purge
+        answer["v"] = _j18.dumps({"command": "purge", "args": {"amount": 5}})
+        mod = bot.get_cog("Moderation")
+        old_log = mod.log_action
+        mod.log_action = AsyncMock()
+        boss.guild_permissions = perms(administrator=True)
+        m, sent = msg(); await h(m, "xoá 5 tin"); view = sent[0][1]["view"]
+        it, out = click(); await view._yes(it)
+        check("purge: bắt đầu xoá từ trước tin yêu cầu", seen == {"limit": 5, "before": m} and out[0][0] == "defer" and out[0][2]["thinking"] is True, str((seen, out, errors)))
+        mod.log_action = old_log
+
+        n = len(ask_calls)
+        m, sent = msg(); await h(m, "ping")
+        check("gõ đúng tên lệnh -> không tốn lượt AI", len(ask_calls) == n and "/ping" in sent[0][0])
+        m, sent = msg(); await h(m, "")
+        check("'@bot !' trống -> hướng dẫn", "Ví dụ" in sent[0][0])
+        answer["v"] = "không phải json"
+        m, sent = msg()
+        check("AI trả sai định dạng -> báo lỗi, không chạy", await h(m, "abc xyz") is True and "view" not in sent[0][1])
+
+        # lệnh chỉ gọi bằng lời, không tốn chỗ slash
+        ran = []
+        class Extra:
+            @textcmd.text_only
+            @discord.app_commands.command(name="chao", description="Chào")
+            async def chao(self, interaction, ten: str): ran.append((self, ten))
+        extra = Extra(); bot.cogs["Extra"] = extra
+        before = len(bot.tree.get_commands())
+        answer["v"] = _j18.dumps({"command": "chao", "args": {"ten": "An"}})
+        m, sent = msg(); await h(m, "chào An"); view = sent[0][1]["view"]
+        it, out = click(); await view._yes(it)
+        check("@text_only: chạy được, không chiếm chỗ slash", ran == [(extra, "An")] and len(bot.tree.get_commands()) == before and "**chao**" in sent[0][0], str(errors))
+        del bot.cogs["Extra"]
+        joke = bot.tree.commands["joke"]
+        moved = textcmd.move_to_text(bot, ["joke", "khongco"])
+        c2 = textcmd.build_catalog(bot)
+        check("TEXT_ONLY_COMMANDS: gỡ khỏi slash nhưng vẫn gọi được", moved == ["joke"] and "joke" not in bot.tree.commands and "joke" in c2 and not c2["joke"].slash and c2["joke"].binding is not None)
+        bot.tree.add_command(joke); bot.moved_commands.clear()
+
+    _a18.run(_flow())
+
+    # on_message: chỉ "@bot !..." mới vào phần lệnh
+    from cogs.ai_chat import AIChat
+    got = []
+    async def _handle(b, message, t): got.append(t); return True
+    old_handle = textcmd.handle
+    textcmd.handle = _handle
+    async def _route(content, mention=True):
+        cog = AIChat(N18(user=N18(id=999), get_cog=lambda n: None))
+        async def noop(*a, **k): pass
+        m = N18(author=N18(bot=False, id=1), guild=N18(id=7, self_role=None), channel=N18(id=5), content=content,
+                mentions=[cog.bot.user] if mention else [], attachments=[], role_mentions=[], add_reaction=noop)
+        await cog.on_message(m)
+    _a18.run(_route("<@999> !xem avatar"))
+    _a18.run(_route("<@999> ! ping"))
+    _a18.run(_route("!ping", mention=False))
+    textcmd.handle = old_handle
+    check("on_message: '@bot !' vào phần lệnh, thiếu @ thì không", got == ["xem avatar", "ping"], str(got))
+    ai_client.ask = old_ask
+    bot.tree.interaction_check, bot.tree.on_error = old_check, old_err
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần gọi lệnh bằng lời", False, repr(e))
+
+print("== 19. Chạy trên Render ==")
+try:
+    import asyncio as _a19, os as _o19, shutil as _s19, datetime as _d19
+    from types import SimpleNamespace as N19
+    import persist
+
+    saved = []
+    class Att:
+        def __init__(self, name, raw): self.filename, self.raw = name, raw
+        async def read(self): return self.raw
+    class DM:
+        def __init__(self): self.msgs = []
+        async def history(self, limit=None):
+            for m in reversed(self.msgs): yield m
+    dm = DM()
+    class User:
+        dm_channel = dm
+        async def send(self, content=None, file=None, silent=False):
+            att = [Att(_o19.path.basename(file.fp), open(file.fp, "rb").read())] if file else []
+            dm.msgs.append(N19(author=N19(id=999), attachments=att, created_at=_d19.datetime.now(), silent=silent))
+    owner_user = User()
+    class FBot:
+        user = N19(id=999)
+        def get_user(self, uid): return owner_user
+
+    old_owner, old_path = config.OWNER_IDS, config.DB_PATH
+    config.OWNER_IDS = {42}
+    config.DB_PATH = TEST_DB + ".render"
+
+    async def _flow():
+        if _o19.path.exists(config.DB_PATH): _o19.remove(config.DB_PATH)
+        await db.init_db()
+        check("chưa có bản sao lưu -> 'none', không chặn", await persist.restore_latest(FBot()) == "none" and not persist.blocked)
+        await db.set_kv(5, "k", "gia-tri")
+        check("gửi sao lưu (im lặng)", await persist.send_backup(FBot()) and dm.msgs[-1].silent)
+        _o19.remove(config.DB_PATH); await db.init_db()   # mô phỏng Render xóa ổ đĩa
+        check("DB trống -> khôi phục đúng dữ liệu", await persist.restore_latest(FBot()) == "restored" and await db.get_kv(5, "k") == "gia-tri")
+        dm.msgs.append(N19(author=N19(id=42), attachments=[Att("bot_data_20990101_000000.db.zip", b"rac")], created_at=_d19.datetime.max))
+        check("bỏ qua file không do bot gửi", await persist.restore_latest(FBot()) == "restored")
+        dm.msgs.append(N19(author=N19(id=999), attachments=[Att("bot_data_20990101_000000.db.zip", b"rac")], created_at=_d19.datetime.max))
+        n = len(dm.msgs)
+        check("file hỏng -> 'failed' và ngừng tự sao lưu", await persist.restore_latest(FBot()) == "failed" and persist.blocked and not await persist.send_backup(FBot()) and len(dm.msgs) == n)
+        persist.blocked = False
+
+        # lỗi mạng khi đăng nhập -> thử lại, không chết
+        tries, waits = [], []
+        class LoginBot:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def start(self, token):
+                tries.append(1)
+                if len(tries) == 1: raise main.aiohttp.ClientError("mat mang")
+                if len(tries) == 2:
+                    e = discord.HTTPException(None, "rate"); e.status = 429
+                    e.response = N19(headers={"Retry-After": "500"}); raise e
+        async def _pause(stop, s): waits.append(s); return False
+        old = main.create_bot, main.bot, main.pause
+        main.create_bot, main.bot, main.pause = (lambda privileged=True: LoginBot()), LoginBot(), _pause
+        await main.run_bot(_a19.Event())
+        check("lỗi mạng rồi 429 -> đợi rồi thử lại (theo Retry-After)", len(tries) == 3 and waits == [60, 500], str((tries, waits)))
+        main.create_bot, main.bot, main.pause = old
+
+        # SIGTERM -> sao lưu rồi mới đóng
+        order = []
+        class Running(FBot):
+            def is_ready(self): return True
+            async def close(self): order.append(("close", len(dm.msgs)))
+        old_bot = main.bot; main.bot = Running()
+        n = len(dm.msgs)
+        task = _a19.create_task(_a19.sleep(100))
+        await main.shutdown(task)
+        check("tắt bot: sao lưu xong mới đóng", order == [("close", n + 1)] and task.cancelled(), str(order))
+        main.bot = old_bot
+        stop = _a19.Event(); stop.set()
+        check("đang đợi khởi động mà bị tắt -> thoát ngay", await main.pause(stop, 100) is True)
+
+    _a19.run(_flow())
+    config.OWNER_IDS, config.DB_PATH = old_owner, old_path
+    for f in glob.glob(TEST_DB + ".render*"):
+        _o19.remove(f)
+    _yaml = open(os.path.join(HERE, "render.yaml"), encoding="utf-8").read()
+    check("render.yaml có AUTO_RESTORE + bản Python cố định", "AUTO_RESTORE" in _yaml and open(os.path.join(HERE, ".python-version")).read().startswith("3.12"))
+except Exception as e:  # noqa: BLE001
+    import traceback; traceback.print_exc()
+    check("phần Render", False, repr(e))
+
 print(f"\nKẾT QUẢ: {PASS} đúng, {FAIL} sai")
 sys.exit(0 if FAIL == 0 else 1)

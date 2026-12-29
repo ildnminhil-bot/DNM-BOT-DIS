@@ -37,6 +37,7 @@ import ai_client
 import config
 import db
 import helpers
+import persist
 
 # ---------------------------------------------------------------- Phân tích lệnh (hàm thuần, dễ test)
 
@@ -169,11 +170,6 @@ def parse_minutes(rest: str, default: int = 10):
         if secs:
             return max(1, secs // 60), " ".join(tokens[1:])
     return default, rest
-
-
-def _zip_file(src: str, dest: str):
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        z.write(src, arcname=os.path.basename(src))
 
 
 HELP_TEXT = (
@@ -903,23 +899,8 @@ class OwnerDM(commands.Cog):
         await self._say(message, f"🔊 Đã mở mute cho **{member.display_name}**.")
 
     # ------------------------------------------------------------ sao lưu / khôi phục
-    async def _build_backup(self):
-        """Tạo file sao lưu .zip. Trả về (đường_dẫn_zip|None, thư_mục_tạm, mô_tả)."""
-        tmpdir = tempfile.mkdtemp(prefix="botbackup_")
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        raw_path = os.path.join(tmpdir, f"bot_data_{stamp}.db")
-        zip_path = raw_path + ".zip"
-        await db.make_backup(raw_path)
-        await asyncio.to_thread(_zip_file, raw_path, zip_path)
-        size = os.path.getsize(zip_path)
-        if size > config.BACKUP_MAX_BYTES:
-            return None, tmpdir, f"File sao lưu {size / 1024 / 1024:.1f}MB, quá giới hạn gửi của Discord."
-        counts = await db.table_counts()
-        summary = f"{size / 1024:.0f} KB · {counts.get('chat_history', 0)} tin chat · {counts.get('warns', 0)} cảnh cáo · {counts.get('levels', 0)} người có XP"
-        return zip_path, tmpdir, summary
-
     async def cmd_backup(self, message, cmd):
-        path, tmpdir, summary = await self._build_backup()
+        path, tmpdir, summary = await persist.build_backup()
         try:
             if path is None:
                 await self._say(message, f"⚠️ {summary}")
@@ -935,22 +916,7 @@ class OwnerDM(commands.Cog):
     async def auto_backup(self):
         if self.auto_backup.current_loop == 0:
             return  # lần chạy đầu ngay khi khởi động -> bỏ qua, DB có thể vừa trống
-        path, tmpdir, summary = await self._build_backup()
-        try:
-            if path is None:
-                await self._notify_owners(f"⚠️ Sao lưu tự động thất bại: {summary}")
-                return
-            for uid in config.OWNER_IDS:
-                try:
-                    user = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
-                    await user.send(
-                        f"💾 **Sao lưu tự động** ({summary})\nNếu bot mất dữ liệu sau khi deploy, gửi file này kèm `!khoiphuc`.",
-                        file=discord.File(path),
-                    )
-                except (discord.Forbidden, discord.HTTPException, discord.NotFound) as e:
-                    print(f"[BACKUP] Không gửi được cho {uid}: {e}")
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+        await persist.send_backup(self.bot)
 
     @auto_backup.before_loop
     async def _before_backup(self):
@@ -992,6 +958,7 @@ class OwnerDM(commands.Cog):
                 await self._say(message, f"❌ File không hợp lệ: {why}")
                 return
             safety = await db.restore_backup(path)
+            persist.blocked = False
             self.bot.dispatch("db_restored")  # các cog nạp lại cache từ DB
             counts = await db.table_counts()
             note = "\n(Dữ liệu cũ được giữ ở file `.bak` cạnh file DB.)" if safety else ""

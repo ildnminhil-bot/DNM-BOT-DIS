@@ -52,6 +52,13 @@ KEEPALIVE_URL = os.getenv("KEEPALIVE_URL") or os.getenv("RENDER_EXTERNAL_URL", "
 KEEPALIVE_INTERVAL = int(os.getenv("KEEPALIVE_INTERVAL", "600"))
 # Đồng bộ lệnh slash mỗi lần khởi động (đặt SYNC_COMMANDS=0 để tắt khi restart quá nhiều)
 SYNC_COMMANDS = _env_bool("SYNC_COMMANDS", True)
+# Lệnh slash muốn gỡ khỏi Discord (giải phóng chỗ) nhưng vẫn gọi được bằng "@bot !...", cách nhau dấu phẩy.
+TEXT_ONLY_COMMANDS = [c.strip().lower() for c in os.getenv("TEXT_ONLY_COMMANDS", "").split(",") if c.strip()]
+
+# Trên Render, khi deploy bản cũ và bản mới chạy chồng nhau ~60s -> bản mới đợi rồi mới đăng nhập
+STARTUP_DELAY = float(os.getenv("STARTUP_DELAY") or (100 if os.getenv("RENDER") else 0))
+# DB trống lúc khởi động -> tự khôi phục từ file sao lưu mới nhất trong DM chủ bot
+AUTO_RESTORE = _env_bool("AUTO_RESTORE", True)
 
 # ---------- Giới hạn bộ nhớ & file ----------
 HISTORY_LENGTH = 12          # số tin nhắn lưu cho mỗi (kênh, người dùng)
@@ -64,7 +71,7 @@ MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v8.0.0"
+BOT_VERSION = "v8.5.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 # Server hỗ trợ: bot tự tạo / lấy mã mời vĩnh viễn từ server này (bot phải ở trong server đó và có quyền Create Invite).
 SUPPORT_GUILD_ID = int(os.getenv("SUPPORT_GUILD_ID", "1523267226596151467") or 0)
@@ -92,7 +99,7 @@ DEFAULT_LANGUAGE = "Tiếng Việt"
 # chủ bot (xem BACKUP_INTERVAL_HOURS) để khôi phục bằng lệnh `!khoiphuc`.
 DB_PATH = os.getenv("DB_PATH", "bot_data.db")
 # Tự động DM file sao lưu DB cho chủ bot mỗi N giờ (0 = tắt). Luôn có lệnh `!saoluu` thủ công.
-BACKUP_INTERVAL_HOURS = float(os.getenv("BACKUP_INTERVAL_HOURS", "24"))
+BACKUP_INTERVAL_HOURS = float(os.getenv("BACKUP_INTERVAL_HOURS", "6"))
 BACKUP_MAX_BYTES = 9 * 1024 * 1024  # Discord giới hạn ~10MB/file
 
 # ---------- Kênh theo chức năng ----------

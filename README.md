@@ -2,6 +2,26 @@
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
+## v8.5.0 — Chạy ổn trên Render
+
+- Khởi động mà dữ liệu trống → bot **tự khôi phục** file sao lưu mới nhất trong DM chủ bot (`AUTO_RESTORE=false` để tắt).
+- Sao lưu mỗi 6 giờ (gửi im lặng) và ngay trước khi Render tắt bot.
+- Trên Render bot đợi 100 giây rồi mới đăng nhập (`STARTUP_DELAY`), để bản cũ tắt hẳn: không trả lời 2 lần.
+- Lỗi mạng / Discord 429 / 5xx → tự đợi rồi thử lại; token sai → dừng thử, ghi log.
+- **Bắt buộc đặt `OWNER_IDS`**, và đừng chặn DM của bot, nếu không dữ liệu không được giữ.
+- Nên tạo thêm monitor ở UptimeRobot trỏ tới `https://<tên-service>.onrender.com/healthz` (mỗi 5 phút) để service free không ngủ.
+
+## v8.4.0 — Gọi lệnh bằng lời
+
+Gõ `@bot !việc muốn làm` → AI chọn lệnh → bot hỏi xác nhận (✅/❌, 60 giây, chỉ người ra lệnh bấm được) → chạy.
+
+- Ví dụ: `@bot !xem avatar của @An`, `@bot !cấm chat @Nam 30 phút vì spam`. Gõ `@bot !` để xem hướng dẫn. Trong DM chỉ cần `!...`.
+- Không phải yêu cầu dùng lệnh → AI trả lời như chat thường.
+- Quyền, danh sách chặn, cooldown được kiểm tra như lệnh `/`. **Lưu ý:** giới hạn riêng mà quản trị viên đặt ở *Server Settings → Integrations* chỉ áp dụng cho lệnh `/`.
+- Thêm lệnh mới không tốn chỗ slash (giới hạn 100): đặt `@textcmd.text_only` trên `@app_commands.command` (ví dụ ở đầu `textcmd.py`).
+- Chuyển lệnh slash sang chỉ gọi bằng lời: biến môi trường `TEXT_ONLY_COMMANDS=joke,horoscope,fun` (mặc định để trống = giữ hết).
+- Mỗi lần dùng `!` tốn thêm 1 lượt gọi AI (trừ khi gõ đúng tên lệnh không cần tham số, ví dụ `!ping`).
+
 ## v8.3.0 — Lệnh tiếng Anh + trò vui
 - Mọi tên lệnh `/`, lệnh con và tên ô nhập chuyển sang tiếng Anh; mô tả giữ tiếng Việt. Lệnh DM `!...` không đổi.
 - Thêm nhóm `/fun`: truth, dare, wouldyourather, fortune, slots, reverse, hug, pat, highfive, slap.
@@ -82,7 +102,7 @@ Xem `.env.example`. Bắt buộc: `DISCORD_TOKEN`, `GEMINI_API_KEY`, `OWNER_IDS`
 3. Developer Portal → Bot: bật **Server Members Intent** và **Message Content Intent** (cần cho chào mừng, level, nối từ, AutoMod).
 4. Sau khi deploy, nhắn riêng bot `!lenh`, rồi trong server dùng `/help`.
 
-**Về dữ liệu:** Render free dùng ổ đĩa tạm nên mỗi lần deploy mới sẽ mất DB. Bot tự DM file sao lưu mỗi 24 giờ; sau khi deploy xong, gửi lại file đó cho bot kèm `!khoiphuc` là lấy lại hết. Nên `!saoluu` thủ công ngay trước khi deploy.
+**Về dữ liệu:** Render free dùng ổ đĩa tạm (mất khi restart, ngủ hoặc deploy). Bot tự sao lưu vào DM chủ bot và tự khôi phục; vẫn có `!saoluu` / `!khoiphuc` để làm tay. Nếu bot chết đột ngột, phần thay đổi sau lần sao lưu cuối sẽ mất.
 
 ## Kiểm thử
 `python test_bot.py` (kiểm tra cú pháp, nạp cogs, giới hạn lệnh slash, bộ lọc, lệnh DM, luồng nối từ, SQLite, sao lưu/khôi phục).

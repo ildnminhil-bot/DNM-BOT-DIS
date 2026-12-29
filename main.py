@@ -14,6 +14,7 @@ Chạy trên Render (Web Service): python main.py
   thay vì chết liên tục.
 """
 import asyncio
+import signal
 import time
 import traceback
 
@@ -25,6 +26,8 @@ from discord.ext import commands
 
 import config
 import db
+import persist
+import textcmd
 
 START_TIME = time.time()
 
@@ -51,6 +54,14 @@ class GeminiBot(commands.Bot):
         self.db_was_new = await db.init_db()
         print("[DB] Da khoi tao SQLite tai", config.DB_PATH, "(moi tao)" if self.db_was_new else "")
         self.tree.on_error = self.on_app_command_error
+
+        # Khôi phục TRƯỚC khi nạp cogs vì cog đọc dữ liệu cũ trong cog_load()
+        if self.db_was_new and config.AUTO_RESTORE:
+            result = await persist.restore_latest(self)
+            if result == "restored":
+                self.db_was_new = False
+            elif result == "failed":
+                print("[KHOI PHUC] Tạm ngừng tự sao lưu. Gửi file sao lưu cho bot kèm !khoiphuc.")
 
         for ext in EXTENSIONS:
             # Thử "cogs.ten" trước; nếu repo để file phẳng (không có thư mục cogs/)
@@ -80,6 +91,9 @@ class GeminiBot(commands.Bot):
                     break
             if not loaded:
                 print(f"[COG LOI] Khong tim thay file cho {ext} (da thu {ext} va {flat})")
+        if config.TEXT_ONLY_COMMANDS:
+            moved = textcmd.move_to_text(self, config.TEXT_ONLY_COMMANDS)
+            print(f"[LENH] Chỉ gọi bằng lời (@bot !): {', '.join(moved) or 'không có lệnh nào khớp'}")
         if config.SYNC_COMMANDS:
             try:
                 synced = await self.tree.sync()
@@ -188,13 +202,31 @@ async def keep_alive():
 
 
 # ---------------- Chạy bot ----------------
-async def run_bot():
-    """Chạy bot, tự xử lý 2 lỗi thường gặp khi deploy lần đầu trên Render."""
+async def pause(stop: asyncio.Event, seconds: float) -> bool:
+    """Đợi `seconds` giây; trả về True ngay khi có yêu cầu tắt."""
+    try:
+        await asyncio.wait_for(stop.wait(), timeout=seconds)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
+def retry_after(error) -> float:
+    headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    try:
+        return min(float(headers.get("Retry-After", 0)), 3600.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def run_bot(stop: asyncio.Event):
+    """Chạy bot. Lỗi đăng nhập / mạng thì đợi rồi thử lại, không để process chết liên tục
+    (Render khởi động lại liên tục sẽ làm Discord chặn IP lâu hơn)."""
     global bot
     privileged = True
-    rate_limit_wait = 60
+    wait = 60
 
-    while True:
+    while not stop.is_set():
         try:
             async with bot:
                 await bot.start(config.DISCORD_TOKEN)
@@ -211,21 +243,41 @@ async def run_bot():
             )
             privileged = False
             bot = create_bot(privileged=False)
+            continue
         except discord.LoginFailure:
-            raise RuntimeError(
-                "DISCORD_TOKEN sai hoac da bi reset. Copy lai token o Developer Portal -> Bot -> Reset Token, "
-                "roi cap nhat Environment Variables tren Render."
-            )
+            print("[LOI TOKEN] DISCORD_TOKEN sai hoac da bi reset. Lay token moi o Developer Portal -> Bot -> "
+                  "Reset Token, cap nhat Environment tren Render (service tu khoi dong lai).")
+            await stop.wait()   # không thử lại bằng token sai
+            return
         except discord.HTTPException as e:
-            if e.status != 429:
+            if e.status != 429 and e.status < 500:
                 raise
-            print(
-                f"[RATE LIMIT] Discord tu choi dang nhap (429) - thuong do IP chung cua Render bi chan tam thoi. "
-                f"Doi {rate_limit_wait}s roi thu lai..."
-            )
-            await asyncio.sleep(rate_limit_wait)
-            rate_limit_wait = min(rate_limit_wait * 2, 900)
-            bot = create_bot(privileged=privileged)
+            delay = max(wait, retry_after(e))
+            print(f"[DISCORD {e.status}] Dang nhap bi tu choi (429 thuong do IP chung cua Render). "
+                  f"Doi {delay:.0f}s roi thu lai...")
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            delay = wait
+            print(f"[MANG] {type(e).__name__}: {e}. Doi {delay:.0f}s roi thu lai...")
+        if await pause(stop, delay):
+            return
+        wait = min(wait * 2, 900)
+        bot = create_bot(privileged=privileged)
+
+
+async def shutdown(task: asyncio.Task):
+    """Render gửi SIGTERM rồi chờ 30s: sao lưu dữ liệu xong mới đóng bot."""
+    print("[TAT] Nhan tin hieu dung, dang sao luu...")
+    if bot.is_ready():
+        try:
+            await asyncio.wait_for(persist.send_backup(bot, "Sao lưu trước khi bot khởi động lại"), timeout=20)
+        except Exception as e:  # noqa: BLE001
+            print(f"[BACKUP LOI] {type(e).__name__}: {e}")
+    try:
+        await asyncio.wait_for(bot.close(), timeout=5)
+    except Exception as e:  # noqa: BLE001
+        print(f"[TAT] {type(e).__name__}: {e}")
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
 
 
 async def main():
@@ -233,10 +285,30 @@ async def main():
         raise RuntimeError("Thieu DISCORD_TOKEN trong Environment Variables!")
     if not config.GEMINI_API_KEY:
         print("[CANH BAO] Thieu GEMINI_API_KEY - chuc nang AI se loi.")
-    runner = await start_web_server()
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:   # Windows
+            pass
+    runner = await start_web_server()   # mở port trước để Render coi service đã sẵn sàng
     keepalive_task = asyncio.create_task(keep_alive())  # giữ tham chiếu để không bị GC
     try:
-        await run_bot()
+        # Khi deploy, bản cũ còn chạy thêm ~60s rồi mới nhận SIGTERM: đợi nó tắt và sao lưu xong
+        # rồi mới đăng nhập, tránh trả lời 2 lần và khôi phục nhầm bản cũ.
+        if config.STARTUP_DELAY > 0:
+            print(f"[KHOI DONG] Doi {config.STARTUP_DELAY:.0f}s cho ban cu tat han...")
+            if await pause(stop, config.STARTUP_DELAY):
+                return
+        task = asyncio.create_task(run_bot(stop))
+        stopper = asyncio.create_task(stop.wait())
+        await asyncio.wait({task, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        if stop.is_set():
+            await shutdown(task)
+        else:
+            stopper.cancel()
+            task.result()   # lỗi không lường trước -> thoát để Render khởi động lại
     finally:
         keepalive_task.cancel()
         await runner.cleanup()

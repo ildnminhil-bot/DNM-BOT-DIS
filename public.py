@@ -17,6 +17,7 @@ from discord.ext import commands, tasks
 import config
 import db
 import helpers
+import persist
 from helpers import deny, has_perm, is_owner, respond
 
 REQUIRED_PERMS = (
@@ -48,6 +49,7 @@ TIPS_INTRO = (
     "1️⃣ Quản trị viên gõ **`/setup`** để bot tự tạo các kênh thông-báo, nối-từ, mod-log.\n"
     "2️⃣ Gõ **`/help`** để xem toàn bộ lệnh (menu chọn theo nhóm).\n"
     "3️⃣ Nhắc **@tên_bot** để chat với AI, hoặc **`/chaton`** để bot tự trả lời trong một kênh.\n"
+    "🗣️ Không nhớ tên lệnh? Gõ **@tên_bot !việc muốn làm**.\n"
     "4️⃣ Muốn bảo vệ server? **`/automod`** (mặc định tắt, bạn tự bật những gì cần)."
 )
 
@@ -461,6 +463,10 @@ class Public(commands.Cog):
         self.bot.dispatch("db_restored")   # các cog nạp lại bộ nhớ đệm
         total = sum(removed.values())
         await interaction.edit_original_response(content=f"🗑️ Đã xóa **{total}** mục dữ liệu của server. Bạn có thể `/setup` để bắt đầu lại.", view=None)
+        try:   # sao lưu lại ngay, để lần khôi phục sau không làm sống lại dữ liệu vừa xóa
+            await persist.send_backup(self.bot, "Sao lưu sau khi xóa dữ liệu server")
+        except Exception as e:  # noqa: BLE001
+            print(f"[BACKUP] {type(e).__name__}: {e}")
 
 
 async def setup(bot: commands.Bot):
