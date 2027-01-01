@@ -9,6 +9,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import helpers
+import ui
 
 BALL_ANSWERS = [
     "Chắc chắn rồi! Mình mà nói sai mình nhảy xuống sông 🌊",
@@ -143,8 +144,19 @@ class Fun(commands.Cog):
         app_commands.Choice(name="✋ Bao", value="bao"),
     ])
     @app_commands.rename(lua_chon="choice")
-    async def rps(self, interaction: discord.Interaction, lua_chon: app_commands.Choice[str]):
-        mine = lua_chon.value
+    async def rps(self, interaction: discord.Interaction, lua_chon: app_commands.Choice[str] = None):
+        if lua_chon is None:
+            view = ui.AuthorView(interaction.user.id)
+            for key in RPS:
+                async def pick(i, key=key):
+                    view.stop()
+                    await i.response.edit_message(content=self._rps_result(key), view=None)
+                view.button(RPS[key][1], pick, style=discord.ButtonStyle.primary, emoji=RPS[key][0])
+            await ui.send(interaction, view, "Bạn ra gì nào?")
+            return
+        await interaction.response.send_message(self._rps_result(lua_chon.value))
+
+    def _rps_result(self, mine: str) -> str:
         bot_pick = random.choice(list(RPS))
         if mine == bot_pick:
             result = "🤝 **Hòa!** Tâm đầu ý hợp ghê."
@@ -152,7 +164,7 @@ class Fun(commands.Cog):
             result = "🎉 **Bạn thắng!** Lần sau mình sẽ không nhường đâu."
         else:
             result = "😎 **Mình thắng!** Quá dễ."
-        await interaction.response.send_message(f"Bạn: {RPS[mine][0]} {RPS[mine][1]} — Mình: {RPS[bot_pick][0]} {RPS[bot_pick][1]}\n{result}")
+        return (f"Bạn: {RPS[mine][0]} {RPS[mine][1]} — Mình: {RPS[bot_pick][0]} {RPS[bot_pick][1]}\n{result}")
 
     @app_commands.command(name="choose", description="Bot chọn giúp 1 trong nhiều lựa chọn.")
     @app_commands.describe(cac_lua_chon="Các lựa chọn, cách nhau bằng dấu phẩy hoặc dấu |")

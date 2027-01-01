@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
+import ui
 import db
 import helpers
 from helpers import has_perm
@@ -193,15 +194,35 @@ class Levels(commands.Cog):
     )
     @app_commands.guild_only()
     @app_commands.rename(muc="setting", trang_thai="enabled")
-    async def level_cauhinh(self, interaction: discord.Interaction, muc: app_commands.Choice[str],
-                            trang_thai: app_commands.Choice[str]):
+    async def level_cauhinh(self, interaction: discord.Interaction, muc: app_commands.Choice[str] = None,
+                            trang_thai: app_commands.Choice[str] = None):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
             return
         cfg = await self.get_cfg(interaction.guild_id)
+        if muc is None or trang_thai is None:
+            await ui.send(interaction, self._level_view(interaction.user.id, cfg), "⚙️ Bấm để bật/tắt:")
+            return
         cfg[muc.value] = trang_thai.value == "on"
         await db.set_kv(interaction.guild_id, "levels", json.dumps(cfg))
         await interaction.response.send_message(f"✅ **{muc.name}**: {'🟢 bật' if cfg[muc.value] else '🔴 tắt'}.")
+
+    def _level_view(self, author_id: int, cfg) -> ui.AuthorView:
+        view = ui.AuthorView(author_id)
+        for key, label in (("enabled", "Hệ thống level"), ("announce", "Thông báo lên cấp")):
+            async def toggle(i, key=key):
+                if not has_perm(i.user, "manage_guild"):
+                    return await i.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
+                new = await self.get_cfg(i.guild_id)
+                new[key] = not new[key]
+                await db.set_kv(i.guild_id, "levels", json.dumps(new))
+                fresh = self._level_view(author_id, new)
+                fresh.message = view.message
+                view.stop()
+                await i.response.edit_message(view=fresh)
+            view.button(f"{label}: {'bật' if cfg[key] else 'tắt'}", toggle,
+                        style=discord.ButtonStyle.success if cfg[key] else discord.ButtonStyle.secondary)
+        return view
 
     @app_commands.command(name="setlevel", description="Admin: đặt cấp cho thành viên, hoặc reset XP.")
     @app_commands.describe(user="Thành viên", cap="Cấp muốn đặt (0 = reset về trắng)")

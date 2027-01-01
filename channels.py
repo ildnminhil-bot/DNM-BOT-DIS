@@ -18,6 +18,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
+import ui
 import db
 import helpers
 import wordcheck
@@ -121,9 +122,12 @@ class Channels(commands.Cog):
     )
     @app_commands.guild_only()
     @app_commands.rename(loai="type", kenh="channel")
-    async def setkenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str], kenh: discord.TextChannel):
+    async def setkenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str] = None, kenh: discord.TextChannel = None):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server để đặt kênh 🙅", ephemeral=True)
+            return
+        if loai is None or kenh is None:
+            await self._channel_menu(interaction, loai.value if loai else None, kenh)
             return
         await db.set_channel(interaction.guild_id, loai.value, kenh.id)
         helpers.invalidate_channel_cache(interaction.guild_id, loai.value)
@@ -136,13 +140,58 @@ class Channels(commands.Cog):
     )
     @app_commands.guild_only()
     @app_commands.rename(loai="type")
-    async def xoakenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str]):
+    async def xoakenh(self, interaction: discord.Interaction, loai: app_commands.Choice[str] = None):
         if not has_perm(interaction.user, "manage_guild"):
             await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
+            return
+        if loai is None:
+            view = ui.AuthorView(interaction.user.id)
+
+            async def pick(i, key, label):
+                if not has_perm(i.user, "manage_guild"):
+                    return await i.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
+                await db.delete_channel(i.guild_id, key)
+                helpers.invalidate_channel_cache(i.guild_id, key)
+                view.stop()
+                await i.response.edit_message(content=f"🗑️ Đã bỏ cài đặt kênh **{label}**.", view=None)
+
+            view.select("Bỏ cài đặt chức năng nào?", [(k, config.CHANNEL_KEY_LABELS[k]) for k in config.CHANNEL_KEYS], pick)
+            await ui.send(interaction, view)
             return
         await db.delete_channel(interaction.guild_id, loai.value)
         helpers.invalidate_channel_cache(interaction.guild_id, loai.value)
         await interaction.response.send_message(f"🗑️ Đã bỏ cài đặt kênh **{loai.name}**.")
+
+    async def _channel_menu(self, interaction, key, channel):
+        """Chọn chức năng và kênh bằng menu; đủ cả hai thì lưu."""
+        view = ui.AuthorView(interaction.user.id)
+        state = {"key": key, "channel": channel.id if channel else None}
+
+        async def save_if_ready(i):
+            if not has_perm(i.user, "manage_guild"):
+                return await i.response.send_message("Cần quyền Manage Server để đặt kênh 🙅", ephemeral=True)
+            if state["key"] is None or state["channel"] is None:
+                return await i.response.defer()
+            await db.set_channel(i.guild_id, state["key"], state["channel"])
+            helpers.invalidate_channel_cache(i.guild_id, state["key"])
+            view.stop()
+            await i.response.edit_message(
+                content=f"✅ Đã gán **{config.CHANNEL_KEY_LABELS[state['key']]}** cho kênh <#{state['channel']}>.", view=None)
+
+        if key is None:
+            async def pick_key(i, value, _label):
+                state["key"] = value
+                await save_if_ready(i)
+            view.select("1. Chọn chức năng...", [(k, config.CHANNEL_KEY_LABELS[k]) for k in config.CHANNEL_KEYS], pick_key)
+        if channel is None:
+            box = discord.ui.ChannelSelect(placeholder="2. Chọn kênh...", channel_types=[discord.ChannelType.text])
+
+            async def pick_channel(i):
+                state["channel"] = box.values[0].id
+                await save_if_ready(i)
+            box.callback = pick_channel
+            view.add_item(box)
+        await ui.send(interaction, view, "📌 Thiết lập kênh:")
 
     # ---------------- Nhận role ----------------
     async def _post_or_refresh_panel(self, guild: discord.Guild) -> str:

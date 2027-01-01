@@ -48,7 +48,7 @@ TIPS_INTRO = (
     "🚀 **Bắt đầu nhanh**\n"
     "1️⃣ Quản trị viên gõ **`/setup`** để bot tự tạo các kênh thông-báo, nối-từ, mod-log.\n"
     "2️⃣ Gõ **`/help`** để xem toàn bộ lệnh (menu chọn theo nhóm).\n"
-    "3️⃣ Nhắc **@tên_bot** để chat với AI, hoặc **`/chaton`** để bot tự trả lời trong một kênh.\n"
+    "3️⃣ Nhắc **@tên_bot** để chat với AI.\n"
     "🗣️ Không nhớ tên lệnh? Gõ **@tên_bot !việc muốn làm**.\n"
     "4️⃣ Muốn bảo vệ server? **`/automod`** (mặc định tắt, bạn tự bật những gì cần)."
 )

@@ -1,4 +1,4 @@
-# Bot Discord + Gemini — V8.5.0
+# Bot Discord + Gemini — v9.0.0
 
 Bot AI tiếng Việt kèm bộ công cụ quản lý server. Chạy được trên Render (gói free).
 
@@ -106,3 +106,16 @@ Xem `.env.example`. Bắt buộc: `DISCORD_TOKEN`, `GEMINI_API_KEY`, `OWNER_IDS`
 
 ## Kiểm thử
 `python test_bot.py` (kiểm tra cú pháp, nạp cogs, giới hạn lệnh slash, bộ lọc, lệnh DM, luồng nối từ, SQLite, sao lưu/khôi phục).
+
+## Cập nhật: ngữ cảnh kênh và menu chọn
+- Trong server, bot chỉ trả lời khi được @ (DM vẫn trả lời). Muốn bật lại `/chaton`: đặt `AUTO_CHAT=true`.
+- Khi được @, bot đọc tối đa 30 tin gần đây (24 giờ) của kênh đó làm ngữ cảnh, gửi cho AI, không lưu lại. Tắt/bật: `/observe`.
+- Cần bật Message Content Intent và quyền Read Message History.
+- Bỏ trống tham số để mở menu: `/rps`, `/horoscope`, `/automod`, `/level_config`, `/setchannel`, `/removechannel`.
+- `!lenh`: chủ bot (`OWNER_IDS`) nhắn riêng, hoặc gõ trong server thì bot gửi bảng lệnh qua DM.
+
+## v9.0.0
+- `/think question:<câu hỏi>`: trả lời sau khi suy nghĩ kỹ (chậm hơn chat thường).
+- Khi được @, bot chú ý tin ngay trước của người hỏi. Chỉ @bot không kèm chữ cũng được.
+- Bấm "Trả lời" tin của bot (kể cả tin đăng bằng `/say`, kể cả tắt ping): bot đọc tin đó cùng câu hỏi.
+- Nhanh hơn: ngữ cảnh gọn hơn (20 tin / 2500 ký tự), model treo quá `CHAT_TIMEOUT` (20s) thì đổi model.

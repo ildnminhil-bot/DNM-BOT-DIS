@@ -132,7 +132,7 @@ def _ladder(model: str, reasoning):
         rungs = order[order.index(reasoning):] + [None]
     else:
         rungs = [reasoning, None] if reasoning else [None]
-    if model in _reasoning_ok and _reasoning_ok[model] in rungs:
+    if reasoning in order and model in _reasoning_ok and _reasoning_ok[model] in rungs:
         rungs = rungs[rungs.index(_reasoning_ok[model]):]
     return rungs
 
@@ -151,7 +151,8 @@ def _call(c, model, messages, temperature, max_tokens, reasoning):
     for rung in _ladder(model, reasoning):
         try:
             resp = c.chat.completions.create(**_build_kwargs(model, messages, temperature, max_tokens, rung))
-            _reasoning_ok[model] = rung
+            if reasoning in (None, "minimal", "low"):
+                _reasoning_ok[model] = rung
             return resp
         except BadRequestError as e:
             last = e
@@ -169,7 +170,8 @@ def _empty_by_length(resp) -> bool:
 
 
 def complete(messages: list, temperature: float = 0.8, max_tokens: Optional[int] = None,
-             timeout: Optional[float] = None, retries: Optional[int] = None, model: Optional[str] = None):
+             timeout: Optional[float] = None, retries: Optional[int] = None, model: Optional[str] = None,
+             reasoning: Optional[str] = None):
     """Gọi Gemini (đồng bộ - hãy chạy trong thread, dùng `acomplete`). Lỗi -> AIError."""
     global _last_good, _last_error
     c = client()
@@ -179,7 +181,7 @@ def complete(messages: list, temperature: float = 0.8, max_tokens: Optional[int]
             max_retries=retries if retries is not None else 1,
         )
     limit = max_tokens or config.MAX_OUTPUT_TOKENS
-    reasoning = config.GEMINI_REASONING or None
+    reasoning = reasoning or config.GEMINI_REASONING or None
     tried, errors = set(), []
     discovered_once = False
 
@@ -245,6 +247,8 @@ async def astream(messages: list, temperature: float = 0.8, max_tokens: Optional
     def worker():
         global _last_good, _last_error
         c = client()
+        if hasattr(c, "with_options"):
+            c = c.with_options(timeout=config.CHAT_TIMEOUT, max_retries=0)
         errors = []
         for name in _ordered_models():
             got = False

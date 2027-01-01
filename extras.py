@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 
 import ai_client
 import db
+import ui
 import helpers
 from helpers import deny, has_perm, respond
 
@@ -281,16 +282,30 @@ class Extras(commands.Cog):
     @app_commands.choices(cung=[app_commands.Choice(name=z, value=z) for z in ZODIAC])
     @app_commands.checks.cooldown(1, 15.0, key=lambda i: i.user.id)
     @app_commands.rename(cung="sign")
-    async def tuvi(self, interaction: discord.Interaction, cung: app_commands.Choice[str]):
+    async def tuvi(self, interaction: discord.Interaction, cung: app_commands.Choice[str] = None):
+        if cung is None:
+            view = ui.AuthorView(interaction.user.id)
+
+            async def pick(i, value, _label):
+                view.stop()
+                await i.response.edit_message(content=f"🔮 Đang xem cung **{value}**...", view=None)
+                await i.followup.send(await self._horoscope(value))
+
+            view.select("Chọn cung của bạn...", [(z, z) for z in ZODIAC], pick)
+            await ui.send(interaction, view, "Bạn cung gì?")
+            return
         await interaction.response.defer()
+        await interaction.followup.send(await self._horoscope(cung.value))
+
+    async def _horoscope(self, sign: str) -> str:
         today = time.strftime("%d/%m/%Y", time.gmtime(time.time() + 7 * 3600))
         try:
             text = await ai_client.ask("Bạn viết tử vi vui bằng tiếng Việt, tích cực, hài hước nhẹ, tối đa 90 chữ gồm: tình duyên, công việc, "
-                                       "may mắn (số/màu). Đây chỉ là giải trí, không dự đoán thật.", f"Cung {cung.value}, ngày {today}",
+                                       "may mắn (số/màu). Đây chỉ là giải trí, không dự đoán thật.", f"Cung {sign}, ngày {today}",
                                        max_tokens=600, temperature=1.0)
         except Exception as e:  # noqa: BLE001
-            return await interaction.followup.send(ai_client.friendly_error(e))
-        await interaction.followup.send(f"🔮 **{cung.value} — {today}**\n{text}\n*(Chỉ mang tính giải trí)*"[:2000])
+            return ai_client.friendly_error(e)
+        return (f"🔮 **{sign} — {today}**\n{text}\n*(Chỉ mang tính giải trí)*"[:2000])
 
 
 async def setup(bot: commands.Bot):

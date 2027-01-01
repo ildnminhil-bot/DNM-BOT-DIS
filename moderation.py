@@ -18,6 +18,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
+import ui
 import db
 import helpers
 from helpers import deny, has_perm, is_owner, respond
@@ -621,10 +622,30 @@ class Moderation(commands.Cog):
         if tinh_nang is not None and bat is not None:
             await self.set_cfg(interaction.guild.id, tinh_nang.value, bat)
         cfg = await self.get_cfg(interaction.guild.id)
+        await ui.send(interaction, self._automod_view(interaction.user.id, cfg), embed=self._automod_embed(cfg))
+
+    def _automod_embed(self, cfg) -> discord.Embed:
         lines = [f"{'🟢' if cfg[k] else '🔴'} **{label}**" for k, label in FEATURE_LABELS.items()]
         embed = discord.Embed(title="🛡️ Cấu hình AutoMod", description="\n".join(lines), color=discord.Color.blurple())
-        embed.set_footer(text="Đổi: /automod feature:<chọn> enabled:True/False · Thêm từ cấm riêng: /badwords")
-        await respond(interaction, embed=embed)
+        embed.set_footer(text="Bấm nút để bật/tắt · Thêm từ cấm riêng: /badwords")
+        return embed
+
+    def _automod_view(self, author_id: int, cfg) -> ui.AuthorView:
+        view = ui.AuthorView(author_id)
+        for key, label in FEATURE_LABELS.items():
+            async def toggle(i, key=key):
+                if not has_perm(i.user, "manage_guild"):
+                    return await i.response.send_message("Cần quyền quản lý server 🙅", ephemeral=True)
+                current = await self.get_cfg(i.guild.id)
+                await self.set_cfg(i.guild.id, key, not current[key])
+                new = await self.get_cfg(i.guild.id)
+                fresh = self._automod_view(author_id, new)
+                fresh.message = view.message
+                view.stop()
+                await i.response.edit_message(embed=self._automod_embed(new), view=fresh)
+            view.button(label, toggle, emoji="🟢" if cfg[key] else "🔴",
+                        style=discord.ButtonStyle.success if cfg[key] else discord.ButtonStyle.secondary)
+        return view
 
     @app_commands.command(name="badwords", description="Quản lý danh sách từ cấm riêng của server.")
     @app_commands.describe(hanh_dong="Việc cần làm", tu="Từ / cụm từ (không cần khi xem)")

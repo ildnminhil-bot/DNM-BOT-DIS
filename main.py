@@ -1,5 +1,5 @@
 """
-Bot Discord + Gemini - v8.0.0
+Bot Discord + Gemini - v9.0.0
 Chạy trên Render (Web Service): python main.py
 
 Điểm quan trọng để chạy ổn trên Render:
@@ -26,6 +26,7 @@ from discord.ext import commands
 
 import config
 import db
+import helpers
 import persist
 import textcmd
 

@@ -17,9 +17,10 @@ import helpers
 def _help_pages(show_owner: bool) -> dict:
     pages = {
         "ai": ("💬 AI Chat", (
-            "Nhắc `@tên_bot` + nội dung, nhắn DM cho bot, hoặc `/chaton` để bot tự nhập hội thoại trong kênh.\n"
+            "Nhắc `@tên_bot` + nội dung, hoặc nhắn DM cho bot.\n"
             "Bot nhớ **12 tin nhắn gần nhất** của bạn trong kênh (lưu bền, không mất khi restart); đọc được ảnh và file text/code.\n\n"
-            "`/chaton` `/chatoff` — bật/tắt chế độ tự chat\n"
+            "`/observe` — bật/tắt đọc ngữ cảnh kênh\n"
+            "`/think` — hỏi và để bot suy nghĩ kỹ\n"
             "`/language` — đổi ngôn ngữ trả lời\n"
             "`/persona` — đổi tính cách bot\n"
             "`/history` — xem bot nhớ gì về bạn\n"

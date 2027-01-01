@@ -34,6 +34,12 @@ GEMINI_REASONING = os.getenv("GEMINI_REASONING", "minimal").strip()
 # Chat thường chỉ cần câu trả lời ngắn -> giới hạn thấp để nhanh hơn; hiển thị chữ chạy dần (streaming)
 CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "1024"))
 CHAT_STREAM = _env_bool("CHAT_STREAM", True)
+# Chat: model treo quá số giây này thì chuyển ngay sang model dự phòng
+CHAT_TIMEOUT = float(os.getenv("CHAT_TIMEOUT", "20"))
+# /think: suy nghĩ kỹ hơn nên chậm hơn và được trả lời dài hơn
+THINK_REASONING = os.getenv("THINK_REASONING", "high").strip()
+THINK_MAX_TOKENS = int(os.getenv("THINK_MAX_TOKENS", "8192"))
+THINK_TIMEOUT = float(os.getenv("THINK_TIMEOUT", "90"))
 DM_RELAY_SECONDS = 60
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "60"))
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -66,12 +72,19 @@ MAX_IMAGES_PER_MESSAGE = 4
 MAX_IMAGE_BYTES = 6 * 1024 * 1024      # 6 MB
 MAX_FILE_BYTES = 1_000_000             # 1 MB
 MAX_FILE_CHARS = 3000
+# Đọc tin gần đây trong kênh để hiểu ngữ cảnh (chỉ đọc lúc được @, không lưu lại)
+CONTEXT_MESSAGES = 20
+CONTEXT_MAX_CHARS = 2500
+CONTEXT_MAX_AGE_HOURS = 24
+# False = trong server chỉ trả lời khi được @ (tắt chế độ /chaton)
+AUTO_CHAT = _env_bool("AUTO_CHAT", False)
+
 MAX_MEMBERS_LISTED = 10   # chỉ liệt kê thành viên có tên xuất hiện trong tin nhắn (nhẹ prompt, nhanh hơn)
 MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v8.5.0"
+BOT_VERSION = "v9.0.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 # Server hỗ trợ: bot tự tạo / lấy mã mời vĩnh viễn từ server này (bot phải ở trong server đó và có quyền Create Invite).
 SUPPORT_GUILD_ID = int(os.getenv("SUPPORT_GUILD_ID", "1523267226596151467") or 0)
