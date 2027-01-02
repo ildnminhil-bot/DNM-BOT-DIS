@@ -3,6 +3,7 @@ Cấu hình tập trung cho bot (v7).
 Tất cả giá trị nhạy cảm lấy từ biến môi trường (Render -> Environment Variables).
 """
 import os
+import re
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -47,9 +48,10 @@ GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 # ---------- Chủ sở hữu bot (full quyền) ----------
 # Điền Discord ID của bạn vào env OWNER_IDS, cách nhau bởi dấu phẩy.
 # Chủ bot điều khiển bot bằng cách NHẮN RIÊNG (DM) cho bot - xem cogs/owner.py.
-OWNER_IDS = {
-    int(x.strip()) for x in os.getenv("OWNER_IDS", "").split(",") if x.strip().isdigit()
-}
+# Đọc dễ tính: chịu được dấu ngoặc kép, <@...>, khoảng trắng, xuống dòng, tên biến OWNER_ID
+_owner_raw = " ".join(v for k, v in os.environ.items() if k.strip().upper() in ("OWNER_IDS", "OWNER_ID"))
+OWNER_IDS = {int(x) for x in re.findall(r"\d{15,21}|(?<![\w])\d+(?![\w])", _owner_raw)}
+print(f"[CHU BOT] Đọc được ID: {', '.join(map(str, sorted(OWNER_IDS))) or 'KHÔNG CÓ (kiểm tra biến OWNER_IDS)'}")
 
 # ---------- Server giữ bot sống trên Render ----------
 PORT = int(os.getenv("PORT", "10000"))  # Render tự set PORT; mặc định của Render là 10000
@@ -87,7 +89,7 @@ MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v9.1.0"
+BOT_VERSION = "v9.1.1"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 # Server hỗ trợ: bot tự tạo / lấy mã mời vĩnh viễn từ server này (bot phải ở trong server đó và có quyền Create Invite).
 SUPPORT_GUILD_ID = int(os.getenv("SUPPORT_GUILD_ID", "1523267226596151467") or 0)
