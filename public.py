@@ -395,7 +395,7 @@ class Public(commands.Cog):
         )
         embed.add_field(name="🛡️ Quản lý", value="warn · mute · kick · ban · purge · lock · AutoMod · log", inline=True)
         embed.add_field(name="🧠 AI", value="chat · `/ask` · `/translate` · `/summarize` · `/explain`", inline=True)
-        embed.add_field(name="🎮 Vui", value="nối từ · level · giveaway · `/rps` · `/ship`", inline=True)
+        embed.add_field(name="🎮 Vui", value="nối từ · level · giveaway · `/ticket`", inline=True)
         miss = missing_perms(guild)
         if miss:
             embed.add_field(name="⚠️ Mình đang thiếu quyền", value=", ".join(miss)[:1000] +

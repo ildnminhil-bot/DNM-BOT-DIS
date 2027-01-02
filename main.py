@@ -46,6 +46,7 @@ EXTENSIONS = (
     "cogs.ai_tools",
     "cogs.public",
     "cogs.extras",
+    "cogs.ticket",
 )
 
 
@@ -74,6 +75,9 @@ class GeminiBot(commands.Bot):
                     await self.load_extension(candidate)
                     print(f"[COG] Da nap {candidate}")
                     loaded = True
+                    # gỡ ngay sau mỗi cog để chừa chỗ (Discord tối đa 100 lệnh)
+                    for name in config.REMOVED_COMMANDS:
+                        self.tree.remove_command(name)
                     break
                 except commands.ExtensionNotFound:
                     continue
