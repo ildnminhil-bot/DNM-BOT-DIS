@@ -79,12 +79,15 @@ CONTEXT_MAX_AGE_HOURS = 24
 # False = trong server chỉ trả lời khi được @ (tắt chế độ /chaton)
 AUTO_CHAT = _env_bool("AUTO_CHAT", False)
 
+# Ẩn dòng "X đã dùng /lệnh": bot đăng kết quả như tin nhắn thường
+ANONYMOUS_COMMANDS = _env_bool("ANONYMOUS_COMMANDS", True)
+
 MAX_MEMBERS_LISTED = 10   # chỉ liệt kê thành viên có tên xuất hiện trong tin nhắn (nhẹ prompt, nhanh hơn)
 MAX_DISCORD_MSG = 2000                 # giới hạn Discord
 TEXT_FILE_EXTENSIONS = ('.txt', '.py', '.json', '.html', '.md',
                         '.csv', '.js', '.cpp', '.java', '.sql', '.yml', '.yaml')
 
-BOT_VERSION = "v9.0.0"
+BOT_VERSION = "v9.1.0"
 SUPPORT_CONTACT = os.getenv("SUPPORT_CONTACT", "@demtrangtron")
 # Server hỗ trợ: bot tự tạo / lấy mã mời vĩnh viễn từ server này (bot phải ở trong server đó và có quyền Create Invite).
 SUPPORT_GUILD_ID = int(os.getenv("SUPPORT_GUILD_ID", "1523267226596151467") or 0)

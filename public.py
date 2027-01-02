@@ -106,6 +106,98 @@ class ConfirmDeleteView(discord.ui.View):
             await interaction.response.defer()
 
 
+_SEND_KEYS = ("embed", "embeds", "file", "files", "view", "allowed_mentions", "delete_after",
+              "silent", "suppress_embeds", "tts")
+
+
+class _Anon:
+    """Trả lời lệnh / bằng tin nhắn thường để không hiện ai đã dùng lệnh.
+    Người gọi chỉ thấy "đang nghĩ..." (riêng tư) rồi nó biến mất."""
+
+    def __init__(self, interaction):
+        self.i = interaction
+        self.response, self.followup = interaction.response, interaction.followup
+        self.placeholder = False   # đang còn dòng "đang nghĩ..." riêng tư
+        self.private = False       # lệnh chủ động defer(ephemeral=True)
+
+    async def post(self, content, kwargs):
+        kw = {k: v for k, v in kwargs.items()
+              if k in _SEND_KEYS and v is not None and v is not discord.utils.MISSING}
+        if not self.i.permissions.mention_everyone:
+            # đăng bằng tin thường thì không được để người không có quyền mượn bot ping @everyone
+            old = kw.get("allowed_mentions")
+            kw["allowed_mentions"] = discord.AllowedMentions(
+                everyone=False, roles=False, users=old.users if old else True)
+        try:
+            msg = await self.i.channel.send(None if content is discord.utils.MISSING else content, **kw)
+        except discord.HTTPException as e:
+            print(f"[AN DANH] không đăng được, trả lời riêng: {e}")
+            self.placeholder = False
+            kwargs = {k: v for k, v in kwargs.items() if k not in ("ephemeral", "wait", "delete_after")}
+            return await self.followup.send(content, ephemeral=True, wait=True, **kwargs)
+        self.i._original_response = msg   # để original_response() trả đúng tin này
+        if self.placeholder:
+            self.placeholder = False
+            try:
+                await self.i.delete_original_response()
+            except discord.HTTPException:
+                pass
+        return msg
+
+
+class _AnonResponse:
+    def __init__(self, anon):
+        self.anon = anon
+
+    def __getattr__(self, name):   # is_done, send_modal, edit_message... giữ nguyên
+        return getattr(self.anon.response, name)
+
+    async def defer(self, *, ephemeral=False, thinking=False):
+        self.anon.private, self.anon.placeholder = ephemeral, True
+        await self.anon.response.defer(ephemeral=True, thinking=True)
+
+    async def send_message(self, content=None, **kwargs):
+        if kwargs.get("ephemeral"):
+            return await self.anon.response.send_message(content, **kwargs)
+        self.anon.placeholder = True
+        await self.anon.response.defer(ephemeral=True, thinking=True)
+        return await self.anon.post(content, kwargs)
+
+
+class _AnonFollowup:
+    def __init__(self, anon):
+        self.anon = anon
+
+    def __getattr__(self, name):
+        return getattr(self.anon.followup, name)
+
+    async def send(self, content=discord.utils.MISSING, **kwargs):
+        if kwargs.get("ephemeral") or self.anon.private:
+            kwargs["ephemeral"] = True
+            self.anon.placeholder = False
+            return await self.anon.followup.send(content, **kwargs)
+        return await self.anon.post(content, kwargs)
+
+
+def make_anonymous(interaction) -> None:
+    if not (config.ANONYMOUS_COMMANDS and isinstance(interaction, discord.Interaction)):
+        return
+    if interaction.type is not discord.InteractionType.application_command or interaction.guild is None:
+        return
+    channel = interaction.channel
+    if channel is None:
+        return
+    bot_perms = interaction.app_permissions
+    can_send = (bot_perms.send_messages_in_threads if isinstance(channel, discord.Thread)
+                else bot_perms.send_messages)
+    if not (can_send and bot_perms.view_channel and interaction.permissions.send_messages):
+        return   # thiếu quyền: giữ cách trả lời bình thường
+    anon = _Anon(interaction)
+    interaction._cs_response, interaction._cs_followup = _AnonResponse(anon), _AnonFollowup(anon)
+    # ẩn với thành viên, nhưng log Render vẫn ghi để truy khi có người phá
+    print(f"[LENH] user={interaction.user.id} /{getattr(interaction.command, 'qualified_name', '?')} kênh={channel.id}")
+
+
 class Public(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -197,10 +289,9 @@ class Public(commands.Cog):
             pass
 
     async def _tree_check(self, interaction: discord.Interaction) -> bool:
-        if is_owner(interaction.user.id):
-            return True
-        if self.is_blacklisted(interaction.user.id, interaction.guild_id):
+        if not is_owner(interaction.user.id) and self.is_blacklisted(interaction.user.id, interaction.guild_id):
             raise app_commands.CheckFailure("blacklisted")
+        make_anonymous(interaction)
         return True
 
     async def leave_guild(self, guild_id: int) -> str:

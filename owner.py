@@ -16,7 +16,6 @@ Riêng `thông báo: ...` không cần dấu `!`. Các lệnh khác bắt buộc
 nhầm với chuyện trò bình thường (vd "ban" cũng là "bạn" khi gõ không dấu).
 Tin nhắn DM của chủ bot không phải lệnh vẫn được AI trả lời như thường.
 """
-import asyncio
 import datetime
 import io
 import json
@@ -174,6 +173,7 @@ def parse_minutes(rest: str, default: int = 10):
 
 HELP_TEXT = (
     "👑 **Lệnh của chủ bot (nhắn riêng cho mình)**\n\n"
+    "🟢 `!on #kênh` · `!off #kênh` → cho / không cho bot chat ở kênh đó (dùng được cả trong server)\n"
     "📢 `thông báo: \"nội dung\"` → đăng vào kênh thông-báo (không cần `!`)\n"
     "• `thông báo: Tiêu đề | nội dung` — có tiêu đề riêng\n"
     "• `thông báo ping everyone: \"...\"` (hoặc `ping here` / `ping <tên role>`)\n"
@@ -234,6 +234,14 @@ class OwnerDM(commands.Cog):
             and parse_owner_command(message.content) is not None
         )
 
+    def is_guild_help(self, message: discord.Message) -> bool:
+        """Chủ bot gõ !lenh trong server (có hoặc không @bot)."""
+        if message.guild is None or not helpers.is_owner(message.author.id):
+            return False
+        text = re.sub(r"<@[!&]?\d+>", "", message.content or "").strip()
+        cmd = parse_owner_command(text)
+        return cmd is not None and cmd.name == "help" and cmd.has_bang and not cmd.args and not cmd.has_colon
+
     async def _notify_owners(self, text: str, **kwargs):
         for uid in config.OWNER_IDS:
             try:
@@ -245,7 +253,16 @@ class OwnerDM(commands.Cog):
     # ------------------------------------------------------------ nhận tin DM
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        if message.author.bot or message.guild is not None:
+        if message.author.bot:
+            return
+        if message.guild is not None:
+            if self.is_guild_help(message):
+                try:
+                    for chunk in helpers.chunk_text(HELP_TEXT):
+                        await message.author.send(chunk)
+                    await helpers.safe_react(message, "📬")
+                except discord.HTTPException:
+                    await helpers.safe_reply(message, "Mình không DM được cho bạn, hãy bật tin nhắn riêng rồi gõ lại `!lenh`.")
             return
         if not helpers.is_owner(message.author.id):
             return

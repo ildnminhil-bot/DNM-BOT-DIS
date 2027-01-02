@@ -5,9 +5,12 @@ Bot tra loi khi: duoc @mention hoac nhan tin rieng (DM). /chaton chi chay khi AU
 Khi duoc @, bot doc them tin gan day trong kenh de hieu ngu canh (tat bang /observe).
 """
 import asyncio
+import re
+import json
 import base64
 import datetime
 import time
+import traceback
 import types
 
 import discord
@@ -113,6 +116,52 @@ class AIChat(commands.Cog):
             block += f"\nNhung nguoi duoc nhan trong tin nhan nay: {tagged}"
         return block
 
+    async def chat_off_list(self, guild_id: int) -> list:
+        try:
+            return json.loads(await db.get_kv(guild_id, "chat_off") or "[]")
+        except ValueError:
+            return []
+
+    async def chat_blocked(self, guild, channel) -> bool:
+        if guild is None or channel is None:
+            return False
+        off = await self.chat_off_list(guild.id)
+        return channel.id in off or getattr(channel, "parent_id", None) in off
+
+    async def toggle_channel(self, message: discord.Message) -> bool:
+        """!on #kênh / !off #kênh của chủ bot. True = tin này là lệnh và đã xử lý."""
+        text = re.sub(r"<@[!&]?\d+>", "", message.content or "").strip()
+        found = re.fullmatch(r"!(on|off)(?:\s+(.+))?", text, re.IGNORECASE)
+        if not found:
+            return False
+        if not helpers.is_owner(message.author.id):
+            await helpers.safe_reply(message, "Lệnh này chỉ dành cho chủ bot 🙅")
+            return True
+        turn_on, arg = found.group(1).lower() == "on", (found.group(2) or "").strip()
+        if not arg:
+            targets = [message.channel] if message.guild else []
+        else:
+            ident = re.fullmatch(r"<#(\d+)>|(\d{15,21})", arg)
+            if ident:
+                ch = self.bot.get_channel(int(ident.group(1) or ident.group(2)))
+                targets = [ch] if ch is not None and getattr(ch, "guild", None) else []
+            else:
+                name = arg.lstrip("#").strip().casefold()
+                guilds = [message.guild] if message.guild else self.bot.guilds
+                targets = [c for g in guilds for c in g.text_channels if c.name.casefold() == name]
+        if len(targets) != 1:
+            hint = ("Có nhiều kênh trùng tên, dùng ID: " + ", ".join(f"{c.guild.name} = `{c.id}`" for c in targets[:10])
+                    if targets else "Không tìm thấy kênh. Dùng `!on #kênh`, `!off #kênh` hoặc ID kênh.")
+            await helpers.safe_reply(message, hint)
+            return True
+        channel = targets[0]
+        off = set(await self.chat_off_list(channel.guild.id))
+        off.discard(channel.id) if turn_on else off.add(channel.id)
+        await db.set_kv(channel.guild.id, "chat_off", json.dumps(sorted(off)))
+        state = "🟢 được chat" if turn_on else "🔇 không được chat"
+        await helpers.safe_reply(message, f"Bot {state} ở <#{channel.id}> (**{channel.guild.name}**).")
+        return True
+
     async def channel_context(self, guild, channel, asker_id: int, before=None):
         """(các tin gần đây, tin ngay trước của người hỏi). Đọc lúc được hỏi, không lưu."""
         if not guild:
@@ -203,6 +252,9 @@ class AIChat(commands.Cog):
     @app_commands.rename(cau_hoi="question")
     @app_commands.checks.cooldown(1, 15.0, key=lambda i: i.user.id)
     async def think(self, interaction: discord.Interaction, cau_hoi: str):
+        if await self.chat_blocked(interaction.guild, interaction.channel):
+            await interaction.response.send_message("🔇 Chủ bot đã tắt chat ở kênh này.", ephemeral=True)
+            return
         await interaction.response.defer(thinking=True)
         started = time.monotonic()
         user, channel_id = interaction.user, interaction.channel_id
@@ -344,6 +396,14 @@ class AIChat(commands.Cog):
     # --------------------- Xu ly tin nhan ---------------------
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
+        """Lỗi gì cũng ghi log và thả ⚠️, không im lặng."""
+        try:
+            await self._handle_message(message)
+        except Exception:  # noqa: BLE001
+            print(f"[CHAT LOI] kênh {message.channel.id}:\n{traceback.format_exc()}")
+            await helpers.safe_react(message, "⚠️")
+
+    async def _handle_message(self, message: discord.Message):
         if message.author.bot:
             return
         pub = self.bot.get_cog("Public")
@@ -351,8 +411,12 @@ class AIChat(commands.Cog):
             return
 
         is_dm = isinstance(message.channel, discord.DMChannel)
+        if (message.content or "").find("!") >= 0 and await self.toggle_channel(message):
+            return
         owner_cog = self.bot.get_cog("OwnerDM")
-        if owner_cog is not None and owner_cog.is_guild_help(message):
+        # getattr: nếu owner.py trên server là bản cũ thì chat vẫn chạy, không chết cả bot
+        guild_help = getattr(owner_cog, "is_guild_help", None)
+        if guild_help is not None and guild_help(message):
             return   # cog OwnerDM gửi bảng lệnh qua DM
         if is_dm and message.content.strip().lower() == "!lenh" and not helpers.is_owner(message.author.id):
             await helpers.safe_reply(message, f"Lệnh này chỉ dành cho chủ bot. Nếu đó là bạn, thêm `{message.author.id}` "
@@ -377,7 +441,12 @@ class AIChat(commands.Cog):
         role_tagged = role is not None and role in message.role_mentions
         cmd_text = user_text.replace(f"<@&{role.id}>", "").strip() if role_tagged else user_text
         wants_command = (is_dm or is_mentioned or role_tagged) and cmd_text.startswith(textcmd.MARK)
+        if role_tagged:
+            is_mentioned, user_text = True, cmd_text
         if not (is_dm or is_mentioned or in_active or wants_command):
+            return
+        if await self.chat_blocked(message.guild, message.channel):
+            await helpers.safe_react(message, "🔇")
             return
 
         # Chống spam: mỗi người tối thiểu 3 giây giữa 2 lần hỏi AI
@@ -468,6 +537,11 @@ class AIChat(commands.Cog):
                     await message.add_reaction("✅")
                 except (discord.Forbidden, discord.HTTPException):
                     pass
+            except discord.Forbidden as e:
+                await react_task
+                print(f"[THIEU QUYEN] Không gửi được vào kênh {message.channel.id}: {e}. "
+                      "Cần quyền Send Messages và Read Message History.")
+                await helpers.safe_react(message, "⚠️")
             except Exception as e:
                 await react_task
                 print(f"[GEMINI LOI] {type(e).__name__}: {str(e)[:300]}")

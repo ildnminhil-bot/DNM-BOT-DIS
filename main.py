@@ -120,6 +120,8 @@ class GeminiBot(commands.Bot):
         original = getattr(error, "original", error)
         if isinstance(error, app_commands.CheckFailure) and str(error) == "blacklisted":
             msg = "🚫 Bạn (hoặc server này) đã bị chặn sử dụng bot. Nếu nghĩ đây là nhầm lẫn, dùng `/support` để khiếu nại."
+        elif isinstance(error, app_commands.TransformerError):
+            msg = "Không dùng được lựa chọn đó. Hãy chọn một thành viên đang ở trong server (lệnh này không chạy trong DM)."
         elif isinstance(error, app_commands.CommandOnCooldown):
             msg = f"⏳ Từ từ thôi, thử lại sau **{error.retry_after:.0f}s** nhé."
         elif isinstance(error, app_commands.NoPrivateMessage):
