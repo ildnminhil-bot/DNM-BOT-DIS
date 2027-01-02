@@ -1,4 +1,4 @@
-"""Ticket, hỗ trợ partner tự động trong ticket, và trả lời theo từ khoá."""
+"""/ticket (kèm partner tự động) và /autoreply (trả lời theo từ khoá, độc lập với ticket)."""
 import asyncio
 import json
 import re
@@ -40,6 +40,13 @@ def opener_of(channel) -> int:
 async def is_staff(member, guild_id: int) -> bool:
     role = (await load(guild_id, "ticket")).get("role")
     return helpers.has_perm(member, "manage_channels") or any(r.id == role for r in getattr(member, "roles", []))
+
+
+async def allowed(interaction) -> bool:
+    if helpers.has_perm(interaction.user, "manage_guild"):
+        return True
+    await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
+    return False
 
 
 class PanelView(discord.ui.View):
@@ -124,17 +131,11 @@ class Ticket(commands.GroupCog, group_name="ticket", group_description="Ticket v
         self.bot.add_view(PanelView())
         self.bot.add_view(TicketView())
 
-    async def allowed(self, interaction) -> bool:
-        if helpers.has_perm(interaction.user, "manage_guild"):
-            return True
-        await interaction.response.send_message("Cần quyền Manage Server 🙅", ephemeral=True)
-        return False
-
     @app_commands.command(name="panel", description="Đăng bảng tạo ticket ở kênh này")
     @app_commands.describe(support_role="Role được xem và xử lý ticket", title="Tiêu đề", content="Nội dung bảng")
     async def panel(self, interaction: discord.Interaction, support_role: discord.Role = None,
                     title: str = "Hỗ trợ Thành viên", content: str = None):
-        if not await self.allowed(interaction):
+        if not await allowed(interaction):
             return
         if support_role:
             data = await load(interaction.guild_id, "ticket")
@@ -153,42 +154,12 @@ class Ticket(commands.GroupCog, group_name="ticket", group_description="Ticket v
     @app_commands.command(name="partner", description="Cài kênh partner và post server của bạn")
     @app_commands.describe(channel="Kênh sẽ dán post của người xin partner")
     async def partner(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if not await self.allowed(interaction):
+        if not await allowed(interaction):
             return
         data = await load(interaction.guild_id, "ticket")
         data["channel"] = channel.id
         await save(interaction.guild_id, "ticket", data)
         await interaction.response.send_modal(PostModal(data.get("post", "")))
-
-    autoreply = app_commands.Group(name="autoreply", description="Trả lời theo từ khoá")
-
-    @autoreply.command(name="add", description="Nhắn từ khoá thì bot nói câu đã cài")
-    @app_commands.describe(keyword="Ví dụ: ?", reply="Câu bot trả lời",
-                           anywhere="True: từ khoá nằm trong câu cũng tính")
-    async def add(self, interaction: discord.Interaction, keyword: str, reply: str, anywhere: bool = False):
-        if not await self.allowed(interaction):
-            return
-        rules = await load(interaction.guild_id, "autoreply")
-        if not norm(keyword) or (len(rules) >= 100 and norm(keyword) not in rules):
-            return await interaction.response.send_message("Từ khoá trống hoặc đã đủ 100 từ.", ephemeral=True)
-        rules[norm(keyword)] = [reply[:1500], anywhere]
-        await save(interaction.guild_id, "autoreply", rules)
-        await interaction.response.send_message(f"✅ Nhắn `{keyword}` → {reply[:1500]}", ephemeral=True)
-
-    @autoreply.command(name="remove", description="Xóa một từ khoá")
-    async def remove(self, interaction: discord.Interaction, keyword: str):
-        if not await self.allowed(interaction):
-            return
-        rules = await load(interaction.guild_id, "autoreply")
-        found = rules.pop(norm(keyword), None)
-        await save(interaction.guild_id, "autoreply", rules)
-        await interaction.response.send_message("🗑️ Đã xóa." if found else "Không có từ khoá đó.", ephemeral=True)
-
-    @autoreply.command(name="list", description="Xem các từ khoá")
-    async def list_rules(self, interaction: discord.Interaction):
-        rules = await load(interaction.guild_id, "autoreply")
-        text = "\n".join(f"`{k}` → {v[0][:80]}" for k, v in rules.items()) or "Chưa có từ khoá nào."
-        await interaction.response.send_message(text[:1900], ephemeral=True, allowed_mentions=NONE)
 
     # ---------------- nghe tin nhắn ----------------
     @commands.Cog.listener()
@@ -249,5 +220,38 @@ class Ticket(commands.GroupCog, group_name="ticket", group_description="Ticket v
         return True
 
 
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+class AutoReply(commands.GroupCog, group_name="autoreply", group_description="Trả lời tự động theo từ khoá"):
+    @app_commands.command(name="add", description="Nhắn từ khoá thì bot nói câu đã cài")
+    @app_commands.describe(keyword="Ví dụ: ?", reply="Câu bot trả lời",
+                           anywhere="True: từ khoá nằm trong câu cũng tính")
+    async def add(self, interaction: discord.Interaction, keyword: str, reply: str, anywhere: bool = False):
+        if not await allowed(interaction):
+            return
+        rules = await load(interaction.guild_id, "autoreply")
+        if not norm(keyword) or (len(rules) >= 100 and norm(keyword) not in rules):
+            return await interaction.response.send_message("Từ khoá trống hoặc đã đủ 100 từ.", ephemeral=True)
+        rules[norm(keyword)] = [reply[:1500], anywhere]
+        await save(interaction.guild_id, "autoreply", rules)
+        await interaction.response.send_message(f"✅ Nhắn `{keyword}` → {reply[:1500]}", ephemeral=True)
+
+    @app_commands.command(name="remove", description="Xóa một từ khoá")
+    async def remove(self, interaction: discord.Interaction, keyword: str):
+        if not await allowed(interaction):
+            return
+        rules = await load(interaction.guild_id, "autoreply")
+        found = rules.pop(norm(keyword), None)
+        await save(interaction.guild_id, "autoreply", rules)
+        await interaction.response.send_message("🗑️ Đã xóa." if found else "Không có từ khoá đó.", ephemeral=True)
+
+    @app_commands.command(name="list", description="Xem các từ khoá")
+    async def list_rules(self, interaction: discord.Interaction):
+        rules = await load(interaction.guild_id, "autoreply")
+        text = "\n".join(f"`{k}` → {v[0][:80]}" for k, v in rules.items()) or "Chưa có từ khoá nào."
+        await interaction.response.send_message(text[:1900], ephemeral=True, allowed_mentions=NONE)
+
+
 async def setup(bot):
     await bot.add_cog(Ticket(bot))
+    await bot.add_cog(AutoReply())

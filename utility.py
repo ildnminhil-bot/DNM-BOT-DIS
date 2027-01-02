@@ -74,9 +74,9 @@ def _help_pages(show_owner: bool) -> dict:
             "`/remindlist` — xem danh sách\n"
             "`/remindcancel` — hủy theo ID\n"
             "`/afk` — báo bận, ai tag bạn bot sẽ trả lời hộ")),
-        "fun": ("🎫 Ticket & tiện ích", (
+        "fun": ("🎫 Ticket, từ khoá & tiện ích", (
             "`/ticket panel` — đăng bảng tạo ticket · `/ticket partner` — cài kênh và post partner\n"
-            "`/ticket autoreply add/remove/list` — trả lời theo từ khoá\n"
+            "`/autoreply add/remove/list` — trả lời theo từ khoá\n"
             "`/poll` — tạo bình chọn · `/say` — bot nói thay (mod)")),
         "info": ("ℹ️ Thông tin", (
             "`/ping` `/stats` `/about` `/support`\n"
